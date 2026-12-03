@@ -12,7 +12,10 @@ import { Dialog } from "primereact/dialog";
 import { Dropdown } from "primereact/dropdown";
 import { InputText } from "primereact/inputtext";
 import { InputTextarea } from "primereact/inputtextarea";
+import { Message } from "primereact/message";
 import { Skeleton } from "primereact/skeleton";
+import { showToast } from "../components/AppToast";
+import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { useBuyer } from "../context/BuyerContext";
 import {
   ApiClientError,
@@ -123,7 +126,7 @@ export const CartPage: React.FC = () => {
   }, [cart]);
 
   useEffect(() => {
-    document.title = "Keranjang — Barokahinn";
+    document.title = "Keranjang · Barokahinn";
   }, []);
 
   if (!cart.length) {
@@ -260,7 +263,7 @@ export const CheckoutPage: React.FC = () => {
   const confirmKey = useRef<string | null>(null);
 
   useEffect(() => {
-    document.title = "Periksa pesanan — Barokahinn";
+    document.title = "Periksa pesanan · Barokahinn";
     publicApi
       .getPublicVouchers()
       .then((list) => setPublicVouchers(list))
@@ -560,7 +563,9 @@ export const CheckoutPage: React.FC = () => {
         </h1>
       </header>
 
-      {error && <p className="form-alert error" role="alert">{error}</p>}
+      {error && (
+        <Message severity="error" text={error} className="w-full justify-start" />
+      )}
       <section className="form-card space-y-3">
         <label className="form-field">
           <span>Cara menerima barang</span>
@@ -624,7 +629,7 @@ export const CheckoutPage: React.FC = () => {
                   className="form-input"
                   value={addressUuid}
                   options={addresses.map((address) => ({
-                    label: `${address.penerima} — ${address.jalan_nomor_enc}, ${address.region_nama ||
+                    label: `${address.penerima} - ${address.jalan || address.jalan_nomor_enc || ""}, ${address.region_nama ||
                       address.village_code ||
                       address.region_id ||
                       "Wilayah tersimpan"
@@ -915,7 +920,7 @@ export const OrdersPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = "Pesanan saya — Barokahinn";
+    document.title = "Pesanan saya · Barokahinn";
     if (!token) return;
     let active = true;
     setLoading(true);
@@ -994,7 +999,7 @@ export const OrdersPage: React.FC = () => {
                   setStatusFilter(tab.value);
                   setPage(1);
                 }}
-                className={`rounded-pil border px-3 py-1 text-xs font-semibold transition-colors ${active
+                className={`inline-flex min-h-[44px] items-center rounded-pil border px-3.5 py-2 text-xs font-semibold transition-colors ${active
                   ? "border-nila bg-nila text-putih"
                   : "border-garis bg-putih text-tinta hover:border-nila hover:text-nila"
                   }`}
@@ -1012,7 +1017,9 @@ export const OrdersPage: React.FC = () => {
           <Skeleton height="9rem" borderRadius="12px" />
         </div>
       )}
-      {error && <p className="form-alert error" role="alert">{error}</p>}
+      {error && (
+        <Message severity="error" text={error} className="w-full justify-start" />
+      )}
       {!loading && !orders.length && !error && (
         <div className="form-card space-y-3 text-center py-8">
           <p className="text-sm text-muted">
@@ -1096,6 +1103,8 @@ export const OrdersPage: React.FC = () => {
                           <img
                             src={item.cover_url}
                             alt={item.judul}
+                            width={48}
+                            height={48}
                             className="h-12 w-12 shrink-0 rounded-kontrol border border-garis object-cover"
                           />
                         ) : (
@@ -1255,6 +1264,9 @@ export const OrderPage: React.FC = () => {
     Boolean(extractOrderReview(initialOrder, code))
   );
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<
+    "cancel-order" | "confirm-received" | null
+  >(null);
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
   const [loadingReceipt, setLoadingReceipt] = useState(false);
   const [loadingPickup, setLoadingPickup] = useState(false);
@@ -1318,7 +1330,7 @@ export const OrderPage: React.FC = () => {
   };
 
   useEffect(() => {
-    document.title = `Pesanan ${code} — Barokahinn`;
+    document.title = `Pesanan ${code} · Barokahinn`;
     void loadOrder();
   }, [token, code]);
 
@@ -1519,7 +1531,7 @@ export const OrderPage: React.FC = () => {
       onPending: () => void startPollingOrder(),
       onClosed: () =>
         setNotice(
-          "Popup pembayaran ditutup. Pesanan masih ditahan — klik 'Lanjutkan pembayaran' sebelum batas waktu habis."
+          "Popup pembayaran ditutup. Pesanan masih ditahan, klik 'Lanjutkan pembayaran' sebelum batas waktu habis."
         ),
       onError: () =>
         setError("Terjadi kendala saat membuka Midtrans Snap. Coba lagi."),
@@ -1580,12 +1592,23 @@ export const OrderPage: React.FC = () => {
     }
   };
 
-  const cancelOrder = async () => {
-    if (!order || !window.confirm("Batalkan pesanan yang belum dibayar?")) return;
+  const cancelOrder = () => {
+    if (!order) return;
+    setPendingConfirm("cancel-order");
+  };
+
+  const executeCancelOrder = async () => {
+    if (!order) return;
     setBusy(true);
     setError(null);
     try {
       await publicApi.cancelBuyerOrder(token, order.uuid);
+      setPendingConfirm(null);
+      showToast({
+        severity: "info",
+        summary: "Pesanan dibatalkan",
+        detail: "Pesanan yang belum dibayar telah dibatalkan.",
+      });
       await loadOrder();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Pesanan gagal dibatalkan.");
@@ -1594,12 +1617,23 @@ export const OrderPage: React.FC = () => {
     }
   };
 
-  const confirmReceived = async () => {
-    if (!order || !window.confirm("Konfirmasi barang sudah diterima?")) return;
+  const confirmReceived = () => {
+    if (!order) return;
+    setPendingConfirm("confirm-received");
+  };
+
+  const executeConfirmReceived = async () => {
+    if (!order) return;
     setBusy(true);
     setError(null);
     try {
       await publicApi.confirmBuyerOrderReceived(token, order.uuid);
+      setPendingConfirm(null);
+      showToast({
+        severity: "success",
+        summary: "Pesanan selesai",
+        detail: "Terima kasih telah mengonfirmasi penerimaan barang.",
+      });
       await loadOrder();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Konfirmasi penerimaan gagal.");
@@ -1617,6 +1651,11 @@ export const OrderPage: React.FC = () => {
       await publicApi.createBuyerDispute(token, order.uuid, disputeReason.trim());
       setDisputeReason("");
       setNotice("Komplain berhasil dikirim.");
+      showToast({
+        severity: "success",
+        summary: "Komplain terkirim",
+        detail: "Tim kami akan meninjau laporan pesanan kamu.",
+      });
     } catch (cause) {
       setError(
         cause instanceof ApiClientError &&
@@ -1696,8 +1735,12 @@ export const OrderPage: React.FC = () => {
         <p className="text-sm font-semibold text-nila">Pesanan</p>
         <h1 className="mt-1 text-2xl font-bold text-tinta">{code}</h1>
       </header>
-      {error && <p className="form-alert error" role="alert">{error}</p>}
-      {notice && <p className="form-alert success" role="status">{notice}</p>}
+      {error && (
+        <Message severity="error" text={error} className="w-full justify-start" />
+      )}
+      {notice && (
+        <Message severity="success" text={notice} className="w-full justify-start" />
+      )}
       {loading && !order && (
         <div className="space-y-4" role="status" aria-label="Memuat detail pesanan">
           <Skeleton height="9rem" borderRadius="12px" />
@@ -1827,6 +1870,8 @@ export const OrderPage: React.FC = () => {
                         <img
                           src={item.cover_url}
                           alt={item.judul}
+                          width={48}
+                          height={48}
                           className="h-12 w-12 shrink-0 rounded-kontrol border border-garis object-cover"
                         />
                       ) : (
@@ -1956,61 +2001,176 @@ export const OrderPage: React.FC = () => {
                 </div>
               ) : (
                 <>
-                  <label className="form-field">
-                    <span>Metode</span>
-                    <Dropdown
-                      className="form-input"
-                      value={paymentMethod}
-                      options={[
-                        { label: "Midtrans Snap (Popup semua metode)", value: "snap" },
-                        { label: "QRIS (Tampil langsung di halaman)", value: "qris" },
-                        { label: "Transfer Virtual Account (Langsung)", value: "va" },
-                        { label: "E-Wallet GoPay / ShopeePay (Langsung)", value: "ewallet" },
-                      ]}
-                      onChange={(event) =>
-                        setPaymentMethod(
-                          event.value as PaymentInstruction["metode"]
-                        )
-                      }
-                    />
-                  </label>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-tinta">
+                      Pilih cara bayar
+                    </p>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {[
+                        {
+                          value: "snap" as const,
+                          title: "Midtrans Snap",
+                          desc: "Popup instan: QRIS, VA, GoPay & ShopeePay",
+                          badge: "SNAP",
+                          badgeBg: "#24348F",
+                        },
+                        {
+                          value: "qris" as const,
+                          title: "QRIS",
+                          desc: "Scan QR langsung di halaman ini",
+                          badge: "QRIS",
+                          badgeBg: "#1B7F46",
+                        },
+                        {
+                          value: "va" as const,
+                          title: "Virtual Account",
+                          desc: "BCA, BNI, BRI, CIMB, Permata, Mandiri",
+                          badge: "BANK VA",
+                          badgeBg: "#1668B0",
+                        },
+                        {
+                          value: "ewallet" as const,
+                          title: "E-Wallet",
+                          desc: "GoPay & ShopeePay langsung",
+                          badge: "WALLET",
+                          badgeBg: "#6B3FA0",
+                        },
+                      ].map((opt) => {
+                        const selected = paymentMethod === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setPaymentMethod(opt.value)}
+                            className={`flex min-h-[68px] items-start gap-3 rounded-kartu border p-3.5 text-left transition-colors ${
+                              selected
+                                ? "border-2 border-nila bg-nila-muda/40"
+                                : "border-garis bg-putih hover:border-nila/60"
+                            }`}
+                          >
+                            <span
+                              className="mt-0.5 inline-flex h-8 min-w-[54px] shrink-0 items-center justify-center rounded-kontrol px-2 font-mono text-[10px] font-extrabold tracking-wide text-putih"
+                              style={{ backgroundColor: opt.badgeBg }}
+                            >
+                              {opt.badge}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-bold text-tinta">
+                                  {opt.title}
+                                </span>
+                                {selected && (
+                                  <i
+                                    className="pi pi-check-circle text-sm text-nila"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-[11px] leading-snug text-muted">
+                                {opt.desc}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
                   {paymentMethod === "va" && (
-                    <label className="form-field">
-                      <span>Pilih bank virtual account</span>
-                      <Dropdown
-                        className="form-input"
-                        value={vaBank}
-                        options={[
-                          { label: "BCA Virtual Account", value: "bca" },
-                          { label: "BNI Virtual Account", value: "bni" },
-                          { label: "BRI Virtual Account", value: "bri" },
-                          { label: "CIMB Niaga Virtual Account", value: "cimb" },
-                          { label: "Permata Virtual Account", value: "permata" },
-                          { label: "Mandiri Bill", value: "mandiri" },
-                        ]}
-                        onChange={(event) => setVaBank(String(event.value))}
-                      />
-                    </label>
+                    <div className="space-y-2 border-t border-garis pt-3">
+                      <p className="text-xs font-semibold text-tinta">
+                        Pilih bank virtual account
+                      </p>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        {[
+                          { code: "bca", name: "BCA VA", short: "BCA", color: "#00529C" },
+                          { code: "bni", name: "BNI VA", short: "BNI", color: "#F15A22" },
+                          { code: "bri", name: "BRI VA", short: "BRI", color: "#00529C" },
+                          { code: "cimb", name: "CIMB Niaga", short: "CIMB", color: "#7B0D16" },
+                          { code: "permata", name: "Permata VA", short: "PRM", color: "#006B3F" },
+                          { code: "mandiri", name: "Mandiri Bill", short: "MDR", color: "#003D79" },
+                        ].map((bank) => {
+                          const selected = vaBank === bank.code;
+                          return (
+                            <button
+                              key={bank.code}
+                              type="button"
+                              onClick={() => setVaBank(bank.code)}
+                              className={`flex min-h-[48px] items-center gap-2.5 rounded-kartu border px-3 py-2 text-left transition-colors ${
+                                selected
+                                  ? "border-2 border-nila bg-nila-muda/40"
+                                  : "border-garis bg-putih hover:border-nila/60"
+                              }`}
+                            >
+                              <span
+                                className="inline-flex h-7 w-11 shrink-0 items-center justify-center rounded-kontrol font-mono text-[10px] font-extrabold text-putih"
+                                style={{ backgroundColor: bank.color }}
+                              >
+                                {bank.short}
+                              </span>
+                              <span className="truncate text-xs font-bold text-tinta">
+                                {bank.name}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
 
                   {paymentMethod === "ewallet" && (
-                    <label className="form-field">
-                      <span>Pilih E-Wallet</span>
-                      <Dropdown
-                        className="form-input"
-                        value={ewalletProvider}
-                        options={[
-                          { label: "GoPay", value: "gopay" },
-                          { label: "ShopeePay", value: "shopeepay" },
-                        ]}
-                        onChange={(event) =>
-                          setEwalletProvider(
-                            event.value as "gopay" | "shopeepay"
-                          )
-                        }
-                      />
-                    </label>
+                    <div className="space-y-2 border-t border-garis pt-3">
+                      <p className="text-xs font-semibold text-tinta">
+                        Pilih E-Wallet
+                      </p>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {[
+                          {
+                            code: "gopay" as const,
+                            name: "GoPay",
+                            short: "GOPAY",
+                            color: "#00AED6",
+                            desc: "Aplikasi Gojek / GoPay",
+                          },
+                          {
+                            code: "shopeepay" as const,
+                            name: "ShopeePay",
+                            short: "SPAY",
+                            color: "#EE4D2D",
+                            desc: "Aplikasi Shopee",
+                          },
+                        ].map((wallet) => {
+                          const selected = ewalletProvider === wallet.code;
+                          return (
+                            <button
+                              key={wallet.code}
+                              type="button"
+                              onClick={() => setEwalletProvider(wallet.code)}
+                              className={`flex min-h-[56px] items-center gap-3 rounded-kartu border px-3 py-2.5 text-left transition-colors ${
+                                selected
+                                  ? "border-2 border-nila bg-nila-muda/40"
+                                  : "border-garis bg-putih hover:border-nila/60"
+                              }`}
+                            >
+                              <span
+                                className="inline-flex h-8 w-12 shrink-0 items-center justify-center rounded-kontrol font-mono text-[10px] font-extrabold text-putih"
+                                style={{ backgroundColor: wallet.color }}
+                              >
+                                {wallet.short}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-tinta">
+                                  {wallet.name}
+                                </p>
+                                <p className="truncate text-[11px] text-muted">
+                                  {wallet.desc}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
 
                   <button
@@ -2172,6 +2332,8 @@ export const OrderPage: React.FC = () => {
                           className="max-h-64 rounded-kontrol border border-garis bg-putih p-2"
                           src={qrUrl}
                           alt="Kode QRIS pembayaran"
+                          width={256}
+                          height={256}
                         />
                         <p className="text-xs text-muted">
                           Pindai QR dengan aplikasi e-wallet atau mobile banking
@@ -2377,7 +2539,7 @@ export const OrderPage: React.FC = () => {
                       className="form-input"
                       value={selectedAddressUuid}
                       options={savedAddresses.map((address) => ({
-                        label: `${address.penerima} — ${address.jalan || address.jalan_nomor_enc || ""}, ${address.region_nama || address.region_id
+                        label: `${address.penerima} - ${address.jalan || address.jalan_nomor_enc || ""}, ${address.region_nama || address.region_id
                           }`,
                         value: address.uuid,
                       }))}
@@ -2651,15 +2813,21 @@ export const OrderPage: React.FC = () => {
                   (() => {
                     const savedReview = extractOrderReview(order, code);
                     return (
-                      <div className="form-alert success space-y-1" role="status">
-                        <p className="font-semibold">
-                          Ulasan pesanan ini sudah dikirim.
-                          {savedReview?.rating ? ` (${savedReview.rating}/5 ★)` : ""}
-                        </p>
-                        {savedReview?.komentar && (
-                          <p className="text-xs">{savedReview.komentar}</p>
-                        )}
-                      </div>
+                      <Message
+                        severity="success"
+                        className="w-full justify-start"
+                        content={
+                          <div className="space-y-1 text-sm">
+                            <p className="font-semibold">
+                              Ulasan pesanan ini sudah dikirim.
+                              {savedReview?.rating ? ` (${savedReview.rating}/5 ★)` : ""}
+                            </p>
+                            {savedReview?.komentar && (
+                              <p className="text-xs">{savedReview.komentar}</p>
+                            )}
+                          </div>
+                        }
+                      />
                     );
                   })()
                 )}
@@ -2667,6 +2835,44 @@ export const OrderPage: React.FC = () => {
             )}
         </>
       )}
+
+      <ConfirmActionDialog
+        visible={pendingConfirm !== null}
+        onHide={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          if (pendingConfirm === "cancel-order") {
+            return executeCancelOrder();
+          }
+          if (pendingConfirm === "confirm-received") {
+            return executeConfirmReceived();
+          }
+        }}
+        tone={pendingConfirm === "confirm-received" ? "success" : "danger"}
+        icon={
+          pendingConfirm === "confirm-received"
+            ? "pi pi-check-circle"
+            : "pi pi-times-circle"
+        }
+        title={
+          pendingConfirm === "confirm-received"
+            ? "Konfirmasi barang sudah diterima?"
+            : "Batalkan pesanan ini?"
+        }
+        description={
+          pendingConfirm === "confirm-received"
+            ? "Pastikan barang yang kamu terima sudah sesuai sebelum menyelesaikan pesanan."
+            : "Pesanan yang belum dibayar akan dibatalkan dan tidak dapat dilanjutkan lagi."
+        }
+        confirmLabel={
+          pendingConfirm === "confirm-received"
+            ? "Ya, barang sudah diterima"
+            : "Ya, batalkan pesanan"
+        }
+        cancelLabel={
+          pendingConfirm === "confirm-received" ? "Periksa lagi" : "Kembali"
+        }
+        loading={busy}
+      />
     </section>
   );
 };

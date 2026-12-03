@@ -7,6 +7,8 @@ import { InputText } from "primereact/inputtext";
 import { Message } from "primereact/message";
 import { Skeleton } from "primereact/skeleton";
 import { AdministrativeRegionPicker } from "../components/AdministrativeRegionPicker";
+import { showToast } from "../components/AppToast";
+import { ConfirmActionDialog } from "../components/ConfirmActionDialog";
 import { useBuyer } from "../context/BuyerContext";
 import { ApiClientError, publicApi } from "../services/publicApi";
 import { BuyerAddress, BuyerProfileCompleteness } from "../types";
@@ -52,6 +54,9 @@ export const BuyerAccountPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<
+    { type: "delete-address"; uuid: string } | { type: "delete-account" } | null
+  >(null);
   const [name, setName] = useState(buyerUser?.nama_lengkap || "");
   const [profileRegionCodes, setProfileRegionCodes] = useState<string[]>([]);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -65,6 +70,10 @@ export const BuyerAccountPage: React.FC = () => {
   );
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [qrInput, setQrInput] = useState("");
+  const [activeSection, setActiveSection] = useState<
+    "checklist" | "profile" | "email" | "addresses" | "qr"
+  >("checklist");
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [addressWarnings, setAddressWarnings] = useState<string[]>([]);
   const [addressWarningCodes, setAddressWarningCodes] = useState<string[]>([]);
   const [addressWarningsConfirmed, setAddressWarningsConfirmed] =
@@ -191,7 +200,7 @@ export const BuyerAccountPage: React.FC = () => {
   };
 
   useEffect(() => {
-    document.title = "Akun Pembeli — Barokahinn";
+    document.title = "Akun Pembeli · Barokahinn";
     void loadAccount();
   }, [token]);
 
@@ -418,6 +427,11 @@ export const BuyerAccountPage: React.FC = () => {
         setProfileCompleteness(updated.profile_completeness);
       }
       setNotice("Alamat utama diperbarui.");
+      showToast({
+        severity: "success",
+        summary: "Alamat utama diperbarui",
+        detail: "Alamat pilihan kamu kini menjadi alamat pengiriman utama.",
+      });
       await loadAccount();
     } catch (cause) {
       setError(
@@ -430,12 +444,21 @@ export const BuyerAccountPage: React.FC = () => {
     }
   };
 
-  const deleteAddress = async (uuid: string) => {
-    if (!window.confirm("Hapus alamat ini dari buku alamat?")) return;
+  const deleteAddress = (uuid: string) => {
+    setPendingConfirm({ type: "delete-address", uuid });
+  };
+
+  const executeDeleteAddress = async (uuid: string) => {
     setSaving(true);
     setError(null);
     try {
       await publicApi.deleteBuyerAddress(token, uuid);
+      setPendingConfirm(null);
+      showToast({
+        severity: "success",
+        summary: "Alamat dihapus",
+        detail: "Alamat telah dihapus dari buku alamat kamu.",
+      });
       await loadAccount();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Alamat gagal dihapus.");
@@ -444,18 +467,16 @@ export const BuyerAccountPage: React.FC = () => {
     }
   };
 
-  const deleteAccount = async () => {
-    if (
-      !window.confirm(
-        "Hapus data pribadi akun ini? Catatan transaksi tetap disimpan sesuai ketentuan."
-      )
-    ) {
-      return;
-    }
+  const deleteAccount = () => {
+    setPendingConfirm({ type: "delete-account" });
+  };
+
+  const executeDeleteAccount = async () => {
     setSaving(true);
     setError(null);
     try {
       await publicApi.deleteBuyerAccount(token);
+      setPendingConfirm(null);
       signOut();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Permintaan gagal.");
@@ -512,72 +533,62 @@ export const BuyerAccountPage: React.FC = () => {
       detail: addressComplete
         ? `${addresses.length} alamat tersimpan`
         : addresses.length > 0 && missingSet.has("ADDRESS_INVALID")
-          ? "Alamat belum valid — klik Edit untuk melengkapi (patokan min. 5 karakter & kode pos 5 digit)"
+          ? "Alamat belum valid: klik Edit untuk melengkapi (patokan min. 5 karakter & kode pos 5 digit)"
           : addresses.length > 0 && missingSet.has("ADDRESS_MISSING")
             ? "Klik 'Jadikan utama' pada salah satu alamat tersimpan"
             : "Tambahkan alamat untuk pengiriman",
     },
   ];
 
+  const openSection = (
+    section: "checklist" | "profile" | "email" | "addresses" | "qr"
+  ) => {
+    setActiveSection(section);
+    setMobileDetailOpen(true);
+  };
+
+  const sectionTitles: Record<
+    "checklist" | "profile" | "email" | "addresses" | "qr",
+    string
+  > = {
+    checklist: "Status kelengkapan akun",
+    profile: "Data diri & wilayah",
+    email: "Verifikasi email",
+    addresses: "Alamat tersimpan",
+    qr: "Masuk di perangkat lain (QR)",
+  };
+
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      {/* Header Kartu Akun */}
-      <header className="form-card flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-nila font-display text-lg font-bold text-putih">
-            {initials || "B"}
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold text-tinta sm:text-2xl">
-                {displayName}
-              </h1>
-              {completeness && (
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-pil border px-2.5 py-0.5 text-xs font-semibold ${completeness.ready
-                    ? "border-teh bg-teh-muda text-teh-tua"
-                    : "border-kunyit bg-kunyit-muda text-kunyit-tua"
-                    }`}
-                >
-                  <i
-                    className={`pi ${completeness.ready
-                      ? "pi-check-circle"
-                      : "pi-exclamation-circle"
-                      } text-[11px]`}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {completeness.ready ? "Siap Beli" : "Perlu dilengkapi"}
-                  </span>
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 text-xs text-muted">
-              {[buyerUser?.email || email, buyerUser?.phone]
-                .filter(Boolean)
-                .join(" · ") || "Akun Pembeli Barokahinn"}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link className="secondary-action" to="/pesanan">
-            <i className="pi pi-shopping-bag text-xs" aria-hidden="true" />
-            <span>Pesanan saya</span>
-          </Link>
-          <Link className="secondary-action" to="/favorit">
-            <i className="pi pi-heart text-xs" aria-hidden="true" />
-            <span>Favorit</span>
-          </Link>
-          <Button
+    <div className="mx-auto max-w-5xl space-y-5">
+      {/* Header Utama */}
+      <div className="flex items-center justify-between gap-3">
+        {mobileDetailOpen ? (
+          <button
             type="button"
-            label="Keluar"
-            icon="pi pi-sign-out"
-            outlined
-            size="small"
-            onClick={signOut}
-          />
-        </div>
-      </header>
+            onClick={() => setMobileDetailOpen(false)}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-kontrol px-2 text-sm font-semibold text-nila hover:bg-nila-muda/50 lg:hidden"
+          >
+            <i className="pi pi-arrow-left text-xs" aria-hidden="true" />
+            <span>Kembali ke Profil</span>
+          </button>
+        ) : (
+          <h1 className="text-2xl font-bold text-tinta lg:hidden">Profil Saya</h1>
+        )}
+        <h1 className="hidden text-2xl font-bold text-tinta lg:block">
+          Profil Saya
+        </h1>
+        <Button
+          type="button"
+          icon="pi pi-sign-out"
+          label="Keluar"
+          severity="danger"
+          text
+          size="small"
+          className="min-h-[44px]"
+          aria-label="Keluar dari akun"
+          onClick={signOut}
+        />
+      </div>
 
       {error && (
         <Message severity="error" text={error} className="w-full justify-start" />
@@ -588,23 +599,256 @@ export const BuyerAccountPage: React.FC = () => {
 
       {loading ? (
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-5">
-            <Skeleton height="16rem" borderRadius="12px" />
-            <Skeleton height="9rem" borderRadius="12px" />
+          <div className="space-y-4 lg:col-span-4">
+            <Skeleton height="5.5rem" borderRadius="16px" />
+            <Skeleton height="12rem" borderRadius="16px" />
+            <Skeleton height="9rem" borderRadius="16px" />
           </div>
-          <div className="lg:col-span-7">
-            <Skeleton height="22rem" borderRadius="12px" />
+          <div className="hidden lg:col-span-8 lg:block">
+            <Skeleton height="24rem" borderRadius="16px" />
           </div>
         </div>
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-12">
-          {/* Kolom Kiri: Status Kelengkapan, Verifikasi Email, Profil, QR */}
-          <div className="space-y-5 lg:col-span-5">
-            <section className="form-card space-y-4">
-              <div className="flex items-start justify-between gap-2">
+          {/* Kolom Kiri (Mobile: Menu Utama, Desktop: Sidebar Navigasi) */}
+          <aside
+            className={`space-y-5 lg:col-span-4 ${mobileDetailOpen ? "hidden lg:block" : "block"}`}
+          >
+            {/* Kartu Identitas */}
+            <button
+              type="button"
+              onClick={() => openSection("profile")}
+              className={`flex w-full items-center justify-between gap-3 rounded-2xl border bg-putih p-4 text-left transition hover:border-nila/40 ${activeSection === "profile"
+                ? "lg:border-nila lg:ring-2 lg:ring-nila/15"
+                : "border-garis"
+                }`}
+            >
+              <div className="flex min-w-0 items-center gap-3.5">
+                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-nila font-display text-base font-bold text-putih">
+                  {initials || "B"}
+                  <span
+                    className={`absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-putih ${completeness?.ready ? "bg-teh" : "bg-kunyit"}`}
+                    title={completeness?.ready ? "Siap Beli" : "Perlu dilengkapi"}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-base font-bold text-tinta">
+                    {displayName}
+                  </p>
+                  <p className="truncate text-xs text-muted">
+                    {buyerUser?.email || email || buyerUser?.phone || "Akun Pembeli Barokahinn"}
+                  </p>
+                </div>
+              </div>
+              <i
+                className="pi pi-chevron-right shrink-0 text-xs text-muted"
+                aria-hidden="true"
+              />
+            </button>
+
+            {/* Grup: Akun & Verifikasi */}
+            <div className="space-y-2">
+              <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Akun &amp; Verifikasi
+              </p>
+              <div className="divide-y divide-garis overflow-hidden rounded-2xl border border-garis bg-putih">
+                <button
+                  type="button"
+                  onClick={() => openSection("checklist")}
+                  className={`flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-kertas/70 ${activeSection === "checklist"
+                    ? "lg:bg-nila-muda/45"
+                    : ""
+                    }`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <i
+                      className={`pi ${completeness?.ready
+                        ? "pi-check-circle text-teh"
+                        : "pi-exclamation-circle text-kunyit-tua"
+                        } text-base`}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-tinta">
+                        Status kelengkapan
+                      </p>
+                      <p className="text-xs text-muted">
+                        {completeness?.ready ? "Siap Beli" : "Perlu dilengkapi"}
+                      </p>
+                    </div>
+                  </div>
+                  <i className="pi pi-chevron-right text-xs text-muted" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openSection("profile")}
+                  className={`flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-kertas/70 ${activeSection === "profile"
+                    ? "lg:bg-nila-muda/45"
+                    : ""
+                    }`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <i className="pi pi-user text-base text-muted" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-tinta">
+                        Data diri &amp; wilayah
+                      </p>
+                      <p className="text-xs text-muted">
+                        {profileBasicsComplete ? "Lengkap" : "Belum lengkap"}
+                      </p>
+                    </div>
+                  </div>
+                  <i className="pi pi-chevron-right text-xs text-muted" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openSection("email")}
+                  className={`flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-kertas/70 ${activeSection === "email"
+                    ? "lg:bg-nila-muda/45"
+                    : ""
+                    }`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <i className="pi pi-envelope text-base text-muted" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-tinta">
+                        Verifikasi email
+                      </p>
+                      <p className="text-xs text-muted">
+                        {emailVerified ? "Sudah terverifikasi" : "Belum terverifikasi"}
+                      </p>
+                    </div>
+                  </div>
+                  <i className="pi pi-chevron-right text-xs text-muted" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {/* Grup: Alamat & Keamanan */}
+            <div className="space-y-2">
+              <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Alamat &amp; Keamanan
+              </p>
+              <div className="divide-y divide-garis overflow-hidden rounded-2xl border border-garis bg-putih">
+                <button
+                  type="button"
+                  onClick={() => openSection("addresses")}
+                  className={`flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-kertas/70 ${activeSection === "addresses"
+                    ? "lg:bg-nila-muda/45"
+                    : ""
+                    }`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <i className="pi pi-map-marker text-base text-muted" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-tinta">
+                        Alamat tersimpan
+                      </p>
+                      <p className="text-xs text-muted">
+                        {addresses.length} dari 5 alamat
+                      </p>
+                    </div>
+                  </div>
+                  <i className="pi pi-chevron-right text-xs text-muted" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openSection("qr")}
+                  className={`flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-kertas/70 ${activeSection === "qr"
+                    ? "lg:bg-nila-muda/45"
+                    : ""
+                    }`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <i className="pi pi-qrcode text-base text-muted" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-tinta">
+                        Masuk di perangkat lain
+                      </p>
+                      <p className="text-xs text-muted">
+                        Setujui login via QR
+                      </p>
+                    </div>
+                  </div>
+                  <i className="pi pi-chevron-right text-xs text-muted" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {/* Grup: Lainnya */}
+            <div className="space-y-2">
+              <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Lainnya
+              </p>
+              <div className="divide-y divide-garis overflow-hidden rounded-2xl border border-garis bg-putih">
+                <Link
+                  to="/pesanan"
+                  className="flex min-h-[50px] items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-tinta transition hover:bg-kertas/70"
+                >
+                  <span className="flex items-center gap-3">
+                    <i className="pi pi-shopping-bag text-base text-muted" aria-hidden="true" />
+                    <span>Pesanan saya</span>
+                  </span>
+                  <i className="pi pi-chevron-right text-xs text-muted" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/favorit"
+                  className="flex min-h-[50px] items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-tinta transition hover:bg-kertas/70"
+                >
+                  <span className="flex items-center gap-3">
+                    <i className="pi pi-heart text-base text-muted" aria-hidden="true" />
+                    <span>Barang favorit</span>
+                  </span>
+                  <i className="pi pi-chevron-right text-xs text-muted" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/kebijakan"
+                  className="flex min-h-[50px] items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-tinta transition hover:bg-kertas/70"
+                >
+                  <span className="flex items-center gap-3">
+                    <i className="pi pi-file text-base text-muted" aria-hidden="true" />
+                    <span>Kebijakan privasi &amp; S&amp;K</span>
+                  </span>
+                  <i className="pi pi-chevron-right text-xs text-muted" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/kontak"
+                  className="flex min-h-[50px] items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-tinta transition hover:bg-kertas/70"
+                >
+                  <span className="flex items-center gap-3">
+                    <i className="pi pi-headphones text-base text-muted" aria-hidden="true" />
+                    <span>Bantuan &amp; kontak</span>
+                  </span>
+                  <i className="pi pi-chevron-right text-xs text-muted" aria-hidden="true" />
+                </Link>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={deleteAccount}
+                  className="flex min-h-[50px] w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium text-bahaya transition hover:bg-bahaya-muda/40 disabled:opacity-50"
+                >
+                  <span className="flex items-center gap-3">
+                    <i className="pi pi-trash text-base" aria-hidden="true" />
+                    <span>Hapus akun</span>
+                  </span>
+                  <i className="pi pi-chevron-right text-xs" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </aside>
+
+          {/* Kolom Kanan (Panel Detail Aktif) */}
+          <div
+            className={`space-y-5 lg:col-span-8 ${mobileDetailOpen ? "block" : "hidden lg:block"}`}
+          >
+            {activeSection === "checklist" && (
+              <section className="form-card space-y-4">
                 <div>
-                  <h2 className="text-base font-bold text-tinta">
-                    Status kelengkapan akun
+                  <h2 className="text-lg font-bold text-tinta">
+                    {sectionTitles.checklist}
                   </h2>
                   <p className="mt-0.5 text-xs text-muted">
                     {completeness?.ready
@@ -612,48 +856,67 @@ export const BuyerAccountPage: React.FC = () => {
                       : "Lengkapi bagian yang bertanda kuning sebelum checkout."}
                   </p>
                 </div>
-              </div>
 
-              <ul className="space-y-2">
-                {checklistItems.map((item) => (
-                  <li
-                    key={item.key}
-                    className={`flex items-center justify-between gap-3 rounded-kontrol border px-3 py-2 text-xs ${item.done
-                      ? "border-teh-muda bg-teh-muda/50 text-teh-tua"
-                      : "border-kunyit bg-kunyit-muda/70 text-kunyit-tua"
-                      }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <i
-                        className={`pi ${item.done
-                          ? "pi-check-circle text-teh"
-                          : "pi-exclamation-circle text-kunyit-tua"
-                          } text-sm`}
-                        aria-hidden="true"
-                      />
-                      <span className="font-semibold">{item.label}</span>
-                    </div>
-                    <span className="text-right font-medium">{item.detail}</span>
-                  </li>
-                ))}
-              </ul>
+                <ul className="space-y-2.5">
+                  {checklistItems.map((item) => (
+                    <li
+                      key={item.key}
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-kontrol border px-3.5 py-2.5 text-xs ${item.done
+                        ? "border-teh-muda bg-teh-muda/50 text-teh-tua"
+                        : "border-kunyit bg-kunyit-muda/70 text-kunyit-tua"
+                        }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <i
+                          className={`pi ${item.done
+                            ? "pi-check-circle text-teh"
+                            : "pi-exclamation-circle text-kunyit-tua"
+                            } text-sm`}
+                          aria-hidden="true"
+                        />
+                        <span className="font-semibold">{item.label}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-right font-medium">{item.detail}</span>
+                        {!item.done && item.key !== "phone" && (
+                          <Button
+                            type="button"
+                            label="Lengkapi"
+                            size="small"
+                            outlined
+                            onClick={() =>
+                              openSection(
+                                item.key === "email"
+                                  ? "email"
+                                  : item.key === "profile"
+                                    ? "profile"
+                                    : "addresses"
+                              )
+                            }
+                          />
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
-              {/* Verifikasi Email */}
-              <div className="border-t border-garis pt-4">
+            {activeSection === "email" && (
+              <section className="form-card space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-tinta">
-                      Verifikasi Email
-                    </span>
+                  <div>
+                    <h2 className="text-lg font-bold text-tinta">
+                      {sectionTitles.email}
+                    </h2>
                     <span
-                      className={`inline-flex items-center gap-1 rounded-pil px-2 py-0.5 text-[11px] font-semibold ${emailVerified
+                      className={`mt-1 inline-flex items-center gap-1 rounded-pil px-2.5 py-0.5 text-xs font-semibold ${emailVerified
                         ? "bg-teh-muda text-teh-tua"
                         : "bg-kunyit-muda text-kunyit-tua"
                         }`}
                     >
                       <i
-                        className={`pi ${emailVerified ? "pi-verified" : "pi-clock"
-                          } text-[10px]`}
+                        className={`pi ${emailVerified ? "pi-verified" : "pi-clock"} text-[11px]`}
                         aria-hidden="true"
                       />
                       <span>
@@ -673,12 +936,11 @@ export const BuyerAccountPage: React.FC = () => {
                 </div>
 
                 {emailVerified && !showEmailForm ? (
-                  <p className="mt-1.5 text-xs text-muted">
-                    Emailmu sudah terverifikasi permanen dan tidak perlu verifikasi
-                    ulang saat login kembali.
+                  <p className="text-sm text-muted">
+                    Emailmu ({buyerUser?.email || email}) sudah terverifikasi permanen dan tidak perlu verifikasi ulang saat login kembali.
                   </p>
                 ) : (
-                  <form className="mt-3 space-y-2.5" onSubmit={requestEmailVerification}>
+                  <form className="space-y-3" onSubmit={requestEmailVerification}>
                     <label className="form-field">
                       <span>Alamat email</span>
                       <InputText
@@ -694,8 +956,9 @@ export const BuyerAccountPage: React.FC = () => {
                     <div className="flex flex-wrap gap-2">
                       <Button
                         type="submit"
-                        label="Kirim tautan verifikasi"
+                        label={saving ? "Mengirim…" : "Kirim tautan verifikasi"}
                         icon="pi pi-envelope"
+                        loading={saving}
                         size="small"
                         disabled={saving}
                       />
@@ -711,14 +974,20 @@ export const BuyerAccountPage: React.FC = () => {
                     </div>
                   </form>
                 )}
-              </div>
+              </section>
+            )}
 
-              {/* Profil (Nama, Wilayah, S&K) */}
-              <div className="border-t border-garis pt-4">
+            {activeSection === "profile" && (
+              <section className="form-card space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-tinta">
-                    Data profil &amp; persetujuan
-                  </span>
+                  <div>
+                    <h2 className="text-lg font-bold text-tinta">
+                      {sectionTitles.profile}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted">
+                      Nama lengkap, wilayah tempat tinggal, dan persetujuan layanan.
+                    </p>
+                  </div>
                   {profileBasicsComplete && !showProfileForm && (
                     <Button
                       type="button"
@@ -732,11 +1001,17 @@ export const BuyerAccountPage: React.FC = () => {
                 </div>
 
                 {profileBasicsComplete && !showProfileForm ? (
-                  <p className="mt-1.5 text-xs text-muted">
-                    Nama lengkap, wilayah, dan Syarat Layanan sudah tersimpan.
-                  </p>
+                  <div className="space-y-2 rounded-kartu border border-garis bg-kertas/60 p-4 text-sm">
+                    <p className="font-semibold text-tinta">{displayName}</p>
+                    <p className="text-xs text-muted">
+                      {buyerUser?.phone || "Nomor HP terverifikasi"}
+                    </p>
+                    <p className="text-xs text-teh-tua">
+                      Nama lengkap, wilayah, dan Syarat Layanan sudah tersimpan.
+                    </p>
+                  </div>
                 ) : (
-                  <form className="mt-3 grid gap-3" onSubmit={saveProfile}>
+                  <form className="grid gap-3.5" onSubmit={saveProfile}>
                     <label className="form-field">
                       <span>Nama lengkap</span>
                       <InputText
@@ -794,84 +1069,87 @@ export const BuyerAccountPage: React.FC = () => {
                     </div>
                   </form>
                 )}
-              </div>
-            </section>
+              </section>
+            )}
 
-            {/* Setujui Login QR Perangkat Lain */}
-            <section className="form-card space-y-3">
-              <div>
-                <h2 className="text-base font-bold text-tinta">
-                  Masuk di perangkat lain (QR)
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  Tempel token atau payload QR (<code>barokahiin://qr-login/...</code>)
-                  dari layar desktop untuk menyetujui login.
-                </p>
-              </div>
-              <form
-                className="flex flex-col gap-2"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!qrInput.trim()) return;
-                  setSaving(true);
-                  setError(null);
-                  setNotice(null);
-                  try {
-                    await publicApi.approveQrLogin(token, qrInput.trim());
-                    setQrInput("");
-                    setNotice("Login perangkat lain berhasil disetujui.");
-                  } catch (cause) {
-                    setError(
-                      cause instanceof Error
-                        ? cause.message
-                        : "Gagal menyetujui QR login."
-                    );
-                  } finally {
-                    setSaving(false);
-                  }
-                }}
-              >
-                <InputText
-                  value={qrInput}
-                  onChange={(e) => setQrInput(e.target.value)}
-                  placeholder="barokahiin://qr-login/..."
-                  className="w-full"
-                />
-                <Button
-                  type="submit"
-                  label="Setujui login"
-                  icon="pi pi-qrcode"
-                  outlined
-                  size="small"
-                  disabled={saving || !qrInput.trim()}
-                />
-              </form>
-            </section>
-          </div>
+            {activeSection === "qr" && (
+              <section className="form-card space-y-4">
+                <div>
+                  <h2 className="text-lg font-bold text-tinta">
+                    {sectionTitles.qr}
+                  </h2>
+                  <p className="mt-1 text-xs text-muted">
+                    Tempel token atau payload QR (<code>barokahiin://qr-login/...</code>)
+                    dari layar desktop untuk menyetujui login.
+                  </p>
+                </div>
+                <form
+                  className="flex flex-col gap-3"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!qrInput.trim()) return;
+                    setSaving(true);
+                    setError(null);
+                    setNotice(null);
+                    try {
+                      await publicApi.approveQrLogin(token, qrInput.trim());
+                      setQrInput("");
+                      setNotice("Login perangkat lain berhasil disetujui.");
+                    } catch (cause) {
+                      setError(
+                        cause instanceof Error
+                          ? cause.message
+                          : "Gagal menyetujui QR login."
+                      );
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                >
+                  <InputText
+                    value={qrInput}
+                    onChange={(e) => setQrInput(e.target.value)}
+                    placeholder="barokahiin://qr-login/..."
+                    className="w-full"
+                  />
+                  <div>
+                    <Button
+                      type="submit"
+                      label={saving ? "Menyetujui…" : "Setujui login"}
+                      icon="pi pi-qrcode"
+                      loading={saving}
+                      size="small"
+                      disabled={saving || !qrInput.trim()}
+                    />
+                  </div>
+                </form>
+              </section>
+            )}
 
-          {/* Kolom Kanan: Buku Alamat */}
-          <section className="form-card lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-tinta">Buku alamat</h2>
-                <p className="mt-0.5 text-xs text-muted">
-                  {addresses.length} dari 5 alamat tersimpan.
-                </p>
-              </div>
-              <Button
-                type="button"
-                label="Tambah alamat"
-                icon="pi pi-plus"
-                size="small"
-                disabled={addresses.length >= 5 || showAddressForm}
-                onClick={() => {
-                  setEditingAddressUuid(null);
-                  setAddress(emptyAddress);
-                  setAddressRegionCodes([]);
-                  setShowAddressForm(true);
-                }}
-              />
-            </div>
+            {activeSection === "addresses" && (
+              <section className="form-card">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-tinta">Buku alamat</h2>
+                    <p className="mt-0.5 text-xs text-muted">
+                      {addresses.length} dari 5 alamat tersimpan.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    label="Tambah alamat"
+                    icon="pi pi-plus"
+                    outlined={addresses.length > 0}
+                    size="small"
+                    disabled={addresses.length >= 5 || showAddressForm}
+                    onClick={() => {
+                      setEditingAddressUuid(null);
+                      setAddress(emptyAddress);
+                      setAddressRegionCodes([]);
+                      setShowAddressForm(true);
+                    }}
+                  />
+                </div>
 
             {addresses.length > 0 ? (
               <ul className="mt-4 space-y-3">
@@ -925,6 +1203,7 @@ export const BuyerAccountPage: React.FC = () => {
                               type="button"
                               label="Jadikan utama"
                               icon="pi pi-star"
+                              severity="success"
                               outlined
                               size="small"
                               disabled={saving}
@@ -1127,22 +1406,45 @@ export const BuyerAccountPage: React.FC = () => {
                 </div>
               </form>
             )}
-          </section>
+              </section>
+            )}
+          </div>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-garis pt-4">
-        <Button
-          type="button"
-          label="Hapus akun"
-          icon="pi pi-trash"
-          severity="danger"
-          text
-          size="small"
-          disabled={saving}
-          onClick={() => void deleteAccount()}
-        />
-      </div>
+      <ConfirmActionDialog
+        visible={pendingConfirm !== null}
+        onHide={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          if (!pendingConfirm) return;
+          if (pendingConfirm.type === "delete-address") {
+            return executeDeleteAddress(pendingConfirm.uuid);
+          }
+          return executeDeleteAccount();
+        }}
+        tone="danger"
+        icon={
+          pendingConfirm?.type === "delete-address"
+            ? "pi pi-trash"
+            : "pi pi-exclamation-triangle"
+        }
+        title={
+          pendingConfirm?.type === "delete-address"
+            ? "Hapus alamat ini?"
+            : "Hapus data pribadi akun?"
+        }
+        description={
+          pendingConfirm?.type === "delete-address"
+            ? "Alamat ini akan dihapus dari buku alamat kamu dan tidak bisa dikembalikan."
+            : "Data pribadi akun ini akan dihapus permanen. Catatan transaksi tetap disimpan sesuai ketentuan."
+        }
+        confirmLabel={
+          pendingConfirm?.type === "delete-address"
+            ? "Ya, hapus alamat"
+            : "Ya, hapus akun"
+        }
+        loading={saving}
+      />
     </div>
   );
 };

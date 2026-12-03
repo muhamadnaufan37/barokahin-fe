@@ -55,6 +55,8 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item }) => {
             <img
               src={coverSrc}
               alt={item.judul}
+              width={400}
+              height={500}
               loading="lazy"
               className={`h-full w-full object-cover transition-transform duration-300 hover:scale-[1.03] ${
                 isSold ? "grayscale-[30%]" : ""

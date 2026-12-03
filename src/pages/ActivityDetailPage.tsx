@@ -27,7 +27,7 @@ export const ActivityDetailPage: React.FC = () => {
         const data = await publicApi.getActivityBySlug(slug);
         if (!active) return;
         setActivity(data);
-        document.title = `${data.judul} — Transparansi Dana Barokahinn`;
+        document.title = `${data.judul} · Transparansi Dana Barokahinn`;
       } catch (err) {
         if (active) {
           setError(
@@ -236,6 +236,8 @@ export const ActivityDetailPage: React.FC = () => {
                     <img
                       src={resolveMediaUrl(m.url) || ""}
                       alt={m.alt || m.keterangan || activity.judul}
+                      width={640}
+                      height={480}
                       loading="lazy"
                       className="h-full w-full object-cover"
                     />

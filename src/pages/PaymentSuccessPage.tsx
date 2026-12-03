@@ -7,6 +7,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { Button } from "primereact/button";
+import { Message } from "primereact/message";
 import { Skeleton } from "primereact/skeleton";
 import { useBuyer } from "../context/BuyerContext";
 import { ApiClientError, publicApi } from "../services/publicApi";
@@ -115,8 +116,8 @@ export const PaymentSuccessPage: React.FC = () => {
 
   useEffect(() => {
     document.title = orderCode
-      ? `Pembayaran Berhasil ${orderCode} — Barokahinn`
-      : "Pembayaran Berhasil — Barokahinn";
+      ? `Pembayaran Berhasil ${orderCode} · Barokahinn`
+      : "Pembayaran Berhasil · Barokahinn";
     void loadSuccessData();
   }, [token, orderCode]);
 
@@ -165,9 +166,7 @@ export const PaymentSuccessPage: React.FC = () => {
   return (
     <section className="mx-auto max-w-3xl space-y-6">
       {error && (
-        <p className="form-alert error" role="alert">
-          {error}
-        </p>
+        <Message severity="error" text={error} className="w-full justify-start" />
       )}
 
       {loading ? (
@@ -345,6 +344,8 @@ export const PaymentSuccessPage: React.FC = () => {
                         <img
                           src={item.cover_url}
                           alt={item.judul}
+                          width={48}
+                          height={48}
                           className="h-12 w-12 shrink-0 rounded-kontrol border border-garis object-cover"
                         />
                       ) : (

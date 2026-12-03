@@ -54,7 +54,7 @@ export const DonationPage: React.FC = () => {
   const [result, setResult] = useState<DonationRequestResult | null>(null);
 
   useEffect(() => {
-    document.title = "Ajukan Donasi Barang — Barokahinn";
+    document.title = "Ajukan Donasi Barang · Barokahinn";
   }, []);
 
   const categoryOptions = useMemo(

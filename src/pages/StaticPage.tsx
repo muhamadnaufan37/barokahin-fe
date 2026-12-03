@@ -47,7 +47,7 @@ export const StaticPage: React.FC<StaticPageProps> = ({ pageKey }) => {
         const data = await publicApi.getStaticPage(pageKey);
         if (!active) return;
         setPage(data);
-        document.title = `${data.judul} — Barokahinn`;
+        document.title = `${data.judul} · Barokahinn`;
       } catch {
         if (!active) return;
         const fb = FALLBACK_CONTENT[pageKey];
@@ -57,7 +57,7 @@ export const StaticPage: React.FC<StaticPageProps> = ({ pageKey }) => {
           isi: fb.isi,
           updated_at: "",
         });
-        document.title = `${fb.judul} — Barokahinn`;
+        document.title = `${fb.judul} · Barokahinn`;
       } finally {
         if (active) setLoading(false);
       }

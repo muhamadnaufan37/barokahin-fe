@@ -7,7 +7,7 @@ import { useBuyer } from "../context/BuyerContext";
 import { ApiClientError, publicApi } from "../services/publicApi";
 import { QrCreateResult } from "../types";
 
-type AuthMode = "otp" | "password" | "register" | "qr";
+type AuthMode = "otp" | "password" | "qr";
 
 function safeNextPath(value: string | null): string {
   return value && value.startsWith("/") && !value.startsWith("//")
@@ -41,12 +41,6 @@ export const LoginPage: React.FC = () => {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
 
-  // Register state
-  const [regName, setRegName] = useState("");
-  const [regEmail, setRegEmail] = useState("");
-  const [regPhone, setRegPhone] = useState("");
-  const [regPassword, setRegPassword] = useState("");
-
   // QR Login state
   const [qrData, setQrData] = useState<QrCreateResult | null>(null);
   const [qrStatusText, setQrStatusText] = useState<string | null>(null);
@@ -61,7 +55,7 @@ export const LoginPage: React.FC = () => {
   }, [remainingSeconds]);
 
   useEffect(() => {
-    document.title = "Masuk / Daftar — Barokahinn";
+    document.title = "Masuk · Barokahinn";
   }, []);
 
   // Poll QR status while on QR mode
@@ -205,39 +199,6 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleRegister = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const result = await publicApi.registerBuyer({
-        nama_lengkap: regName.trim(),
-        email: regEmail.trim(),
-        phone: regPhone.trim(),
-        password: regPassword,
-      });
-      await completeAuth(
-        result.token,
-        result.expires_in_seconds,
-        result.profile_completeness,
-        result.user
-      );
-      navigate(nextPath, { replace: true });
-    } catch (cause) {
-      if (cause instanceof ApiClientError && cause.fields) {
-        const detail = Object.values(cause.fields).flat().join(" ");
-        setError(detail || cause.message);
-      } else {
-        setError(
-          cause instanceof Error ? cause.message : "Pendaftaran gagal."
-        );
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleCreateQr = async () => {
     setBusy(true);
     setError(null);
@@ -258,94 +219,126 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <section className="mx-auto max-w-lg space-y-5 rounded-kartu-besar border border-garis bg-putih p-6 sm:p-8">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-nila">
-          Akun pembeli
-        </p>
-        <h1 className="font-display mt-1 text-2xl font-bold text-tinta">
-          {mode === "register" ? "Daftar akun baru" : "Masuk ke Barokahinn"}
-        </h1>
-        <p className="mt-1.5 text-sm leading-6 text-muted">
-          Keranjangmu tetap tersimpan. Akun diperlukan untuk membuat pesanan.
-        </p>
-      </div>
-
-      {/* Pilihan Metode Autentikasi */}
-      <div
-        role="tablist"
-        aria-label="Metode masuk"
-        className="grid grid-cols-4 gap-1.5 rounded-kartu border border-garis bg-kertas p-1"
-      >
-        {[
-          { id: "otp", label: "OTP" },
-          { id: "password", label: "Sandi" },
-          { id: "register", label: "Daftar" },
-          { id: "qr", label: "Scan QR" },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={mode === tab.id}
-            onClick={() => switchMode(tab.id as AuthMode)}
-            className={`min-h-[38px] rounded-kontrol px-2 text-xs font-semibold transition-colors ${
-              mode === tab.id
-                ? "bg-nila text-putih"
-                : "text-muted hover:text-tinta"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {error && (
-        <Message severity="error" text={error} className="w-full justify-start" />
-      )}
-      {notice && (
-        <Message
-          severity="success"
-          text={notice}
-          className="w-full justify-start"
-        />
-      )}
-
-      {/* A. OTP (SMS atau Email) */}
-      {mode === "otp" && (
-        <div className="space-y-4">
-          <div className="flex gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setOtpChannel("phone");
-                setOtpRequested(false);
-                setOtpTarget("");
-              }}
-              className={`rounded-pil border px-3 py-1 font-semibold ${
-                otpChannel === "phone"
-                  ? "border-nila bg-nila-muda text-nila-tua"
-                  : "border-garis text-muted"
-              }`}
-            >
-              Via SMS / HP
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setOtpChannel("email");
-                setOtpRequested(false);
-                setOtpTarget("");
-              }}
-              className={`rounded-pil border px-3 py-1 font-semibold ${
-                otpChannel === "email"
-                  ? "border-nila bg-nila-muda text-nila-tua"
-                  : "border-garis text-muted"
-              }`}
-            >
-              Via Email
-            </button>
+    <section className="mx-auto grid max-w-4xl overflow-hidden rounded-kartu-besar border border-garis bg-putih lg:grid-cols-12">
+      {/* Panel Identitas Nila (Kiri) */}
+      <aside className="on-dark flex flex-col justify-between bg-nila text-putih lg:col-span-5">
+        <div className="space-y-5 p-6 sm:p-8">
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wider text-pucuk">
+              Wilujeng sumping
+            </p>
+            <h1 className="font-display text-2xl font-bold leading-snug sm:text-3xl">
+              Masuk ke Barokahinn
+            </h1>
+            <p className="text-sm leading-relaxed text-nila-muda">
+              Keranjangmu tetap tersimpan. Akun dipakai untuk checkout, memantau
+              pesanan, dan melihat Kuitansi Kebaikan.
+            </p>
           </div>
+
+          <ul className="space-y-3 border-t border-putih/15 pt-5 text-xs text-nila-muda">
+            <li className="flex items-start gap-2.5">
+              <i className="pi pi-check-circle mt-0.5 text-pucuk" aria-hidden="true" />
+              <span>Riwayat pesanan &amp; Kuitansi Kebaikan tersinkron lintas perangkat</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <i className="pi pi-map-marker mt-0.5 text-pucuk" aria-hidden="true" />
+              <span>Buku alamat &amp; estimasi ongkir tersimpan otomatis</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <i className="pi pi-shield mt-0.5 text-pucuk" aria-hidden="true" />
+              <span>Pembayaran resmi terverifikasi via Midtrans Snap &amp; Core API</span>
+            </li>
+          </ul>
+        </div>
+        <div className="pita-mendung w-full" aria-hidden="true" />
+      </aside>
+
+      {/* Form Autentikasi (Kanan) */}
+      <div className="space-y-5 p-6 sm:p-8 lg:col-span-7">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-nila">
+            Akun pembeli
+          </p>
+          <h2 className="font-display mt-1 text-xl font-bold text-tinta">
+            {mode === "qr" ? "Masuk dengan QR Code" : "Pilih metode masuk"}
+          </h2>
+        </div>
+
+        {/* Pilihan Metode Autentikasi */}
+        <div
+          role="tablist"
+          aria-label="Metode masuk"
+          className="grid grid-cols-3 gap-1.5 rounded-kartu border border-garis bg-kertas p-1"
+        >
+          {[
+            { id: "otp", label: "OTP" },
+            { id: "password", label: "Sandi" },
+            { id: "qr", label: "Scan QR" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={mode === tab.id}
+              onClick={() => switchMode(tab.id as AuthMode)}
+              className={`min-h-[44px] rounded-kontrol px-2 text-xs font-semibold transition-colors ${
+                mode === tab.id
+                  ? "bg-nila text-putih"
+                  : "text-muted hover:text-tinta"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {error && (
+          <Message severity="error" text={error} className="w-full justify-start" />
+        )}
+        {notice && (
+          <Message
+            severity="success"
+            text={notice}
+            className="w-full justify-start"
+          />
+        )}
+
+        {/* A. OTP (SMS atau Email) */}
+        {mode === "otp" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpChannel("phone");
+                  setOtpRequested(false);
+                  setOtpTarget("");
+                }}
+                className={`min-h-[44px] rounded-pil border px-4 py-2 font-semibold ${
+                  otpChannel === "phone"
+                    ? "border-nila bg-nila-muda text-nila-tua"
+                    : "border-garis text-muted hover:text-tinta"
+                }`}
+              >
+                Via SMS / HP
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpChannel("email");
+                  setOtpRequested(false);
+                  setOtpTarget("");
+                }}
+                className={`min-h-[44px] rounded-pil border px-4 py-2 font-semibold ${
+                  otpChannel === "email"
+                    ? "border-nila bg-nila-muda text-nila-tua"
+                    : "border-garis text-muted hover:text-tinta"
+                }`}
+              >
+                Via Email
+              </button>
+            </div>
 
           <form className="space-y-4" onSubmit={requestOtp}>
             <div className="space-y-1.5">
@@ -500,92 +493,6 @@ export const LoginPage: React.FC = () => {
         </form>
       )}
 
-      {/* C. Registrasi Akun Baru */}
-      {mode === "register" && (
-        <form className="space-y-4" onSubmit={handleRegister}>
-          <div className="space-y-1.5">
-            <label
-              htmlFor="reg-name"
-              className="block text-xs font-semibold text-tinta"
-            >
-              Nama lengkap *
-            </label>
-            <InputText
-              id="reg-name"
-              autoComplete="name"
-              required
-              minLength={3}
-              value={regName}
-              onChange={(e) => setRegName(e.target.value)}
-              placeholder="Nama lengkap"
-              className="w-full"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label
-              htmlFor="reg-email"
-              className="block text-xs font-semibold text-tinta"
-            >
-              Email *
-            </label>
-            <InputText
-              id="reg-email"
-              type="email"
-              autoComplete="email"
-              required
-              value={regEmail}
-              onChange={(e) => setRegEmail(e.target.value)}
-              placeholder="nama@email.com"
-              className="w-full"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label
-              htmlFor="reg-phone"
-              className="block text-xs font-semibold text-tinta"
-            >
-              Nomor HP / WhatsApp *
-            </label>
-            <InputText
-              id="reg-phone"
-              type="tel"
-              autoComplete="tel"
-              required
-              value={regPhone}
-              onChange={(e) => setRegPhone(e.target.value)}
-              placeholder="081234567890"
-              className="w-full"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label
-              htmlFor="reg-password"
-              className="block text-xs font-semibold text-tinta"
-            >
-              Kata sandi *
-            </label>
-            <InputText
-              id="reg-password"
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              value={regPassword}
-              onChange={(e) => setRegPassword(e.target.value)}
-              placeholder="Minimal 8 karakter"
-              className="w-full"
-            />
-          </div>
-          <button type="submit" disabled={busy} className="btn-cta w-full text-sm">
-            <i
-              className={`pi ${busy ? "pi-spin pi-spinner" : "pi-user-plus"} text-sm`}
-              aria-hidden="true"
-            />
-            <span>{busy ? "Mendaftarkan…" : "Daftar & masuk"}</span>
-          </button>
-        </form>
-      )}
-
       {/* D. Login via QR Code */}
       {mode === "qr" && (
         <div className="space-y-4">
@@ -641,13 +548,25 @@ export const LoginPage: React.FC = () => {
         </div>
       )}
 
-      <p className="text-xs leading-5 text-muted">
-        Dengan masuk, kamu dapat melanjutkan untuk melengkapi data dan
-        menyetujui syarat layanan.{" "}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-garis pt-4 text-xs leading-5 text-muted">
+        <span>
+          Belum punya akun?{" "}
+          <Link
+            className="font-bold text-nila hover:underline"
+            to={
+              nextPath !== "/akun"
+                ? `/daftar?next=${encodeURIComponent(nextPath)}`
+                : "/daftar"
+            }
+          >
+            Daftar akun baru
+          </Link>
+        </span>
         <Link className="font-semibold text-nila underline" to="/kebijakan">
           Kebijakan Privasi
         </Link>
-      </p>
+      </div>
+      </div>
     </section>
   );
 };

@@ -91,7 +91,7 @@ export const CatalogPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = "Katalog Barang — Barokahinn";
+    document.title = "Katalog Barang · Barokahinn";
   }, []);
 
   useEffect(() => {

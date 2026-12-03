@@ -81,7 +81,7 @@ export const HomePage: React.FC = () => {
 
   useEffect(() => {
     document.title =
-      "Barokahinn — Barang yang kamu beli, kebaikan yang kita danai";
+      "Barokahinn · Barang yang kamu beli, kebaikan yang kita danai";
     let active = true;
 
     const loadHomeData = async () => {
@@ -322,25 +322,25 @@ export const HomePage: React.FC = () => {
           <div className="rounded-kartu border border-garis bg-putih p-4">
             <p className="text-xs font-medium text-muted">Dana terkumpul</p>
             <p className="font-display tabular-nums mt-1 text-lg font-bold text-teh sm:text-xl">
-              {impact ? formatRupiah(impact.total_dana_kebaikan_idr) : "—"}
+              {impact ? formatRupiah(impact.total_dana_kebaikan_idr) : "-"}
             </p>
           </div>
           <div className="rounded-kartu border border-garis bg-putih p-4">
             <p className="text-xs font-medium text-muted">Barang terjual</p>
             <p className="font-display tabular-nums mt-1 text-lg font-bold text-nila sm:text-xl">
-              {impact ? impact.total_barang_terjual : "—"}
+              {impact ? impact.total_barang_terjual : "-"}
             </p>
           </div>
           <div className="rounded-kartu border border-garis bg-putih p-4">
             <p className="text-xs font-medium text-muted">Barang tersedia</p>
             <p className="font-display tabular-nums mt-1 text-lg font-bold text-tinta sm:text-xl">
-              {impact ? impact.total_barang_tersedia : "—"}
+              {impact ? impact.total_barang_tersedia : "-"}
             </p>
           </div>
           <div className="rounded-kartu border border-garis bg-putih p-4">
             <p className="text-xs font-medium text-muted">Program terdanai</p>
             <p className="font-display tabular-nums mt-1 text-lg font-bold text-tinta sm:text-xl">
-              {impact ? impact.total_program_terdanai : "—"}
+              {impact ? impact.total_program_terdanai : "-"}
             </p>
           </div>
         </div>

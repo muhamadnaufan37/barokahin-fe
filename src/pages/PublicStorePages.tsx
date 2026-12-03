@@ -37,12 +37,13 @@ function getStoreLevelBadge(level: number | null): {
 
 export const StoresPage: React.FC = () => {
   const [stores, setStores] = useState<PublicStore[]>([]);
+  const [searchStore, setSearchStore] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setPageMetadata({
-      title: "Toko Koordinator — Barokahinn",
+      title: "Toko Koordinator · Barokahinn",
       description:
         "Temukan toko koordinator yang mengkurasi barang di wilayahnya.",
       path: "/toko",
@@ -70,25 +71,50 @@ export const StoresPage: React.FC = () => {
     };
   }, []);
 
+  const filteredStores = stores.filter((s) => {
+    const q = searchStore.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.nama.toLowerCase().includes(q) ||
+      s.area_publik.toLowerCase().includes(q) ||
+      (s.deskripsi || "").toLowerCase().includes(q)
+    );
+  });
+
   return (
     <section className="space-y-6">
-      <header>
-        <p className="text-xs font-semibold uppercase tracking-wider text-nila">
-          Toko lokal
-        </p>
-        <h1 className="font-display mt-1 text-2xl font-bold text-tinta sm:text-3xl">
-          Toko koordinator
-        </h1>
-        <p className="mt-1 text-sm text-muted">
-          Kenali toko yang mengkurasi barang layak pakai di wilayah Jawa Barat
-          dan sekitarnya.
-        </p>
+      <header className="flex flex-col gap-4 rounded-kartu-besar border border-garis bg-putih p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-nila">
+            Toko lokal
+          </p>
+          <h1 className="font-display mt-1 text-2xl font-bold text-tinta sm:text-3xl">
+            Toko koordinator
+          </h1>
+          <p className="mt-1 max-w-xl text-sm text-muted">
+            Kenali toko yang mengkurasi barang layak pakai di wilayah Jawa Barat
+            dan sekitarnya.
+          </p>
+        </div>
+        <div className="w-full sm:w-72">
+          <label htmlFor="store-search" className="sr-only">
+            Cari nama atau wilayah toko
+          </label>
+          <input
+            id="store-search"
+            type="search"
+            value={searchStore}
+            onChange={(e) => setSearchStore(e.target.value)}
+            placeholder="Cari nama atau wilayah toko…"
+            className="min-h-[44px] w-full rounded-pil border border-garis-kuat bg-kertas px-4 text-sm text-tinta placeholder:text-muted focus:border-nila focus:bg-putih focus:outline-none"
+          />
+        </div>
       </header>
 
       {loading && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, idx) => (
-            <Skeleton key={idx} height="15rem" borderRadius="16px" />
+            <Skeleton key={idx} height="16rem" borderRadius="16px" />
           ))}
         </div>
       )}
@@ -97,19 +123,22 @@ export const StoresPage: React.FC = () => {
         <Message severity="error" text={error} className="w-full justify-start" />
       )}
 
-      {!loading && !error && !stores.length && (
+      {!loading && !error && !filteredStores.length && (
         <div className="rounded-kartu-besar border border-garis bg-putih p-8 text-center">
           <p className="text-sm font-semibold text-tinta">
-            Belum ada toko aktif yang ditampilkan.
+            {searchStore
+              ? "Tidak ada toko yang cocok dengan pencarianmu."
+              : "Belum ada toko aktif yang ditampilkan."}
           </p>
         </div>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {stores.map((store) => {
+        {filteredStores.map((store) => {
           const coverSrc = resolveMediaUrl(store.cover_url);
           const logoSrc = resolveMediaUrl(store.logo_url);
           const levelBadge = getStoreLevelBadge(store.level);
+          const isPaused = store.status === "dijeda";
           return (
             <Link
               to={`/toko/${store.slug}`}
@@ -121,6 +150,8 @@ export const StoresPage: React.FC = () => {
                   <img
                     src={coverSrc}
                     alt=""
+                    width={640}
+                    height={280}
                     loading="lazy"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
@@ -132,43 +163,62 @@ export const StoresPage: React.FC = () => {
               )}
 
               <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-kartu border border-garis bg-nila-muda text-nila">
-                    {logoSrc ? (
-                      <img
-                        src={logoSrc}
-                        alt=""
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <i className="pi pi-shop text-base" aria-hidden="true" />
-                    )}
+                <div className="space-y-2.5">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-kartu border border-garis bg-nila-muda text-nila">
+                      {logoSrc ? (
+                        <img
+                          src={logoSrc}
+                          alt=""
+                          width={44}
+                          height={44}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <i className="pi pi-shop text-base" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1 text-xs font-medium text-muted">
+                        <i
+                          className="pi pi-map-marker text-[10px] text-nila"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{store.area_publik}</span>
+                      </p>
+                      <h2 className="font-display mt-0.5 truncate text-lg font-bold text-tinta group-hover:text-nila">
+                        {store.nama}
+                      </h2>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1 text-xs font-medium text-muted">
-                      <i
-                        className="pi pi-map-marker text-[10px] text-nila"
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{store.area_publik}</span>
+                  {store.deskripsi && (
+                    <p className="line-clamp-2 text-xs leading-relaxed text-muted">
+                      {store.deskripsi}
                     </p>
-                    <h2 className="font-display mt-0.5 truncate text-lg font-bold text-tinta group-hover:text-nila">
-                      {store.nama}
-                    </h2>
-                  </div>
+                  )}
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-garis pt-3 text-xs font-semibold">
-                  <span className={`rounded-pil px-2.5 py-0.5 ${levelBadge.className}`}>
-                    {levelBadge.label}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-pil bg-teh-muda px-2.5 py-0.5 text-teh-tua">
-                    <i className="pi pi-star-fill text-[10px]" aria-hidden="true" />
-                    <span>
-                      {store.rating_count > 0 && store.rating_avg !== null
-                        ? `${store.rating_avg.toFixed(1)} (${store.rating_count})`
-                        : "Toko baru"}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-garis pt-3 text-xs font-semibold">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`rounded-pil px-2.5 py-0.5 ${levelBadge.className}`}>
+                      {levelBadge.label}
                     </span>
+                    <span className="inline-flex items-center gap-1 rounded-pil bg-teh-muda px-2.5 py-0.5 text-teh-tua">
+                      <i className="pi pi-star-fill text-[10px]" aria-hidden="true" />
+                      <span>
+                        {store.rating_count > 0 && store.rating_avg !== null
+                          ? `${store.rating_avg.toFixed(1)} (${store.rating_count})`
+                          : "Toko baru"}
+                      </span>
+                    </span>
+                    {isPaused && (
+                      <span className="rounded-pil bg-kunyit-muda px-2.5 py-0.5 text-kunyit-tua">
+                        Dijeda
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-nila group-hover:underline">
+                    Kunjungi
                   </span>
                 </div>
               </div>
@@ -200,7 +250,7 @@ export const StoreDetailPage: React.FC = () => {
         setStore(storeResult);
         setItems(itemResult.items);
         setPageMetadata({
-          title: `${storeResult.nama} — Barokahinn`,
+          title: `${storeResult.nama} · Barokahinn`,
           description:
             storeResult.deskripsi ||
             `Barang terkurasi dari ${storeResult.nama} di ${storeResult.area_publik}.`,
@@ -318,6 +368,8 @@ export const StoreDetailPage: React.FC = () => {
             className="h-44 w-full object-cover sm:h-56"
             src={coverSrc}
             alt=""
+            width={1200}
+            height={224}
           />
         ) : (
           <div className="bg-nila-tua pt-10" aria-hidden="true">
@@ -333,6 +385,8 @@ export const StoreDetailPage: React.FC = () => {
                   <img
                     src={logoSrc}
                     alt=""
+                    width={56}
+                    height={56}
                     className="h-full w-full object-cover"
                   />
                 ) : (

@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from "react";
 import { MotionConfig } from "motion/react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
+import { AppToast } from "./components/AppToast";
 import { BuyerProvider } from "./context/BuyerContext";
 import { StorefrontProvider } from "./context/StorefrontContext";
 
@@ -41,6 +42,11 @@ const StaticPage = lazy(() =>
 const LoginPage = lazy(() =>
   import("./pages/LoginPage").then((module) => ({
     default: module.LoginPage,
+  }))
+);
+const RegisterPage = lazy(() =>
+  import("./pages/RegisterPage").then((module) => ({
+    default: module.RegisterPage,
   }))
 );
 const BuyerAccountPage = lazy(() =>
@@ -95,6 +101,7 @@ export const App: React.FC = () => {
       <BrowserRouter>
         <StorefrontProvider>
           <BuyerProvider>
+            <AppToast />
             <Layout>
               <Suspense
                 fallback={
@@ -112,6 +119,7 @@ export const App: React.FC = () => {
                   <Route path="/favorit" element={<FavoritesPage />} />
                   <Route path="/keranjang" element={<CartPage />} />
                   <Route path="/masuk" element={<LoginPage />} />
+                  <Route path="/daftar" element={<RegisterPage />} />
                   <Route path="/akun" element={<BuyerAccountPage />} />
                   <Route path="/checkout" element={<CheckoutPage />} />
                   <Route path="/pesanan" element={<OrdersPage />} />

@@ -74,7 +74,7 @@ export const ItemDetailPage: React.FC = () => {
         const data = await publicApi.getItemBySlug(slug);
         if (!active) return;
         setItem(data);
-        document.title = `${data.judul} — Barokahinn`;
+        document.title = `${data.judul} · Barokahinn`;
 
         if (!data.pickup_only && selectedRegion?.id) {
           publicApi
@@ -133,7 +133,7 @@ export const ItemDetailPage: React.FC = () => {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `${item.judul} — Barokahinn`,
+          title: `${item.judul} · Barokahinn`,
           text: `${item.judul} (${formatRupiah(item.harga_rupiah)}) di Barokahinn`,
           url,
         });
@@ -349,10 +349,11 @@ export const ItemDetailPage: React.FC = () => {
         <span className="font-medium text-tinta">{item.kode_barang}</span>
       </nav>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-8">
-        {/* 1. Media Gallery (Top on mobile, Left-top on desktop) */}
-        <div className="min-w-0 space-y-3 lg:col-span-7">
-          <div className="relative aspect-[4/5] w-full overflow-hidden rounded-kartu border border-garis bg-putih">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-7">
+        {/* 1. Compact Media Gallery + Store Card (Left Column ~40% on desktop) */}
+        <div className="min-w-0 space-y-4 lg:sticky lg:top-24 lg:col-span-5">
+          <div className="space-y-3 rounded-kartu-besar border border-garis bg-putih p-3.5">
+            <div className="relative aspect-square max-h-[380px] w-full overflow-hidden rounded-kartu bg-kertas">
             {activeMedia ? (
               activeMedia.tipe === "video" ? (
                 <video
@@ -371,6 +372,9 @@ export const ItemDetailPage: React.FC = () => {
                 <img
                   src={resolveMediaUrl(activeMedia.url) || ""}
                   alt={activeMedia.alt || item.judul}
+                  width={800}
+                  height={600}
+                  fetchPriority="high"
                   className="h-full w-full object-cover"
                 />
               )
@@ -427,6 +431,8 @@ export const ItemDetailPage: React.FC = () => {
                       <img
                         src={thumb}
                         alt={m.alt || item.judul}
+                        width={80}
+                        height={64}
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -449,11 +455,57 @@ export const ItemDetailPage: React.FC = () => {
               })}
             </div>
           )}
+          </div>
+
+          {/* Kartu Toko di bawah galeri */}
+          {item.toko && (
+            <div className="rounded-kartu-besar border border-garis bg-putih p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-kartu border border-garis bg-nila-muda text-nila">
+                    <i className="pi pi-shop text-base" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block truncate text-sm font-bold text-tinta">
+                      {item.toko.nama}
+                    </span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                      <span className="inline-flex items-center gap-1 font-semibold text-teh-tua">
+                        <i className="pi pi-star-fill text-[10px]" aria-hidden="true" />
+                        <span>
+                          {item.toko.rating_avg
+                            ? item.toko.rating_avg.toFixed(1)
+                            : "Baru"}
+                        </span>
+                      </span>
+                      {item.toko.level && (
+                        <span className="rounded-pil bg-nila-muda px-2 py-0.5 text-[10px] font-semibold text-nila-tua">
+                          Level {item.toko.level}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-garis pt-3 text-xs">
+                <span className="flex min-w-0 items-center gap-1.5 text-muted">
+                  <i className="pi pi-map-marker text-nila" aria-hidden="true" />
+                  <span className="truncate">{item.toko.area_publik}</span>
+                </span>
+                <Link
+                  to={`/toko/${item.toko.slug}`}
+                  className="secondary-action min-h-[36px] px-3 text-xs"
+                >
+                  Lihat toko
+                </Link>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* 2. Price, Store, Shipping, Cart & Order Form (Second on mobile, Right sticky on desktop) */}
-        <div className="min-w-0 space-y-5 lg:col-span-5 lg:row-span-2">
-          <div className="space-y-4 rounded-kartu border border-garis bg-putih p-5">
+        {/* 2. Product Info, Shipping, CTAs & Details (Right Column ~60% on desktop) */}
+        <div className="min-w-0 space-y-5 lg:col-span-7">
+          <div className="space-y-4 rounded-kartu-besar border border-garis bg-putih p-5 sm:p-6">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <span className="font-mono text-xs text-muted">
@@ -469,6 +521,7 @@ export const ItemDetailPage: React.FC = () => {
                   type="button"
                   icon={isFav ? "pi pi-heart-fill" : "pi pi-heart"}
                   outlined={!isFav}
+                  className="min-h-[44px] min-w-[44px]"
                   aria-pressed={isFav}
                   aria-label={isFav ? "Hapus dari favorit" : "Simpan ke favorit"}
                   onClick={() => toggleFavorite(item.uuid)}
@@ -477,6 +530,7 @@ export const ItemDetailPage: React.FC = () => {
                   type="button"
                   icon={copiedLink ? "pi pi-check" : "pi pi-share-alt"}
                   outlined
+                  className="min-h-[44px] min-w-[44px]"
                   aria-label="Bagikan tautan barang"
                   onClick={handleShare}
                 />
@@ -489,11 +543,11 @@ export const ItemDetailPage: React.FC = () => {
               </p>
             )}
 
-            <div className="flex items-baseline justify-between border-y border-garis py-3">
+            <div className="flex items-baseline justify-between rounded-kartu border border-garis bg-kertas px-4 py-3.5">
               <div>
-                <p className="text-xs text-muted">Harga</p>
-                <div className="flex items-baseline gap-2">
-                  <p className="font-display tabular-nums text-2xl font-bold text-nila">
+                <p className="text-xs font-medium text-muted">Harga kurasi</p>
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <p className="font-display tabular-nums text-2xl font-bold text-nila sm:text-3xl">
                     {formatRupiah(item.harga_rupiah)}
                   </p>
                   {hasPriceDrop && (
@@ -505,7 +559,7 @@ export const ItemDetailPage: React.FC = () => {
               </div>
               <div className="text-right">
                 <p className="text-xs text-muted">Stok tersedia</p>
-                <p className="tabular-nums text-base font-semibold text-tinta">
+                <p className="tabular-nums text-base font-bold text-tinta">
                   {item.stok_tersedia}
                 </p>
               </div>
@@ -572,42 +626,6 @@ export const ItemDetailPage: React.FC = () => {
                 </dd>
               </div>
             </dl>
-
-            {/* Kartu Toko Ringkas */}
-            {item.toko && (
-              <Link
-                to={`/toko/${item.toko.slug}`}
-                className="flex items-center justify-between gap-3 rounded-kartu border border-garis bg-kertas p-3.5 text-xs transition hover:border-nila hover:bg-putih"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-kartu border border-garis bg-nila-muda text-nila">
-                    <i className="pi pi-shop text-base" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <span className="block truncate text-sm font-bold text-tinta">
-                      {item.toko.nama}
-                    </span>
-                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-muted">
-                      <span>{item.toko.area_publik}</span>
-                      {item.toko.level && (
-                        <span className="rounded-pil bg-nila-muda px-2 py-0.5 text-[10px] font-semibold text-nila-tua">
-                          Level {item.toko.level}
-                        </span>
-                      )}
-                      <span className="rounded-pil bg-teh-muda px-2 py-0.5 text-[10px] font-semibold text-teh-tua">
-                        {item.toko.rating_avg
-                          ? `★ ${item.toko.rating_avg.toFixed(1)}`
-                          : "Toko baru"}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-nila">
-                  <span>Lihat toko</span>
-                  <i className="pi pi-chevron-right text-[11px]" aria-hidden="true" />
-                </span>
-              </Link>
-            )}
 
             {item.kegiatan && (
               <Link
@@ -943,10 +961,9 @@ export const ItemDetailPage: React.FC = () => {
           )}
 
           <TrustPaymentBanner settings={settings} compact />
-        </div>
 
-        {/* 3. Description, Segel Kurasi & Honest Defects (Third on mobile, Left-bottom on desktop) */}
-        <div className="min-w-0 space-y-4 rounded-kartu border border-garis bg-putih p-4 sm:p-5 lg:col-span-7">
+        {/* 3. Description, Segel Kurasi & Honest Defects */}
+        <div className="min-w-0 space-y-4 rounded-kartu-besar border border-garis bg-putih p-5 sm:p-6">
           <div>
             <h2 className="text-xs font-bold uppercase tracking-wider text-muted">
               Keterangan barang
@@ -1019,7 +1036,7 @@ export const ItemDetailPage: React.FC = () => {
                       />
                       <span>
                         <strong className="text-tinta">{chk.teks}</strong>
-                        {chk.teks_keterbukaan && ` — ${chk.teks_keterbukaan}`}
+                        {chk.teks_keterbukaan && `: ${chk.teks_keterbukaan}`}
                       </span>
                     </li>
                   ))}
@@ -1041,6 +1058,7 @@ export const ItemDetailPage: React.FC = () => {
               )}
             </div>
           </details>
+        </div>
         </div>
       </div>
 
