@@ -1,102 +1,165 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "primereact/button";
-import { Checkbox } from "primereact/checkbox";
-import { Dropdown } from "primereact/dropdown";
 import { InputText } from "primereact/inputtext";
 import { InputTextarea } from "primereact/inputtextarea";
 import { Message } from "primereact/message";
 import { Tag } from "primereact/tag";
-import { useStorefront } from "../context/StorefrontContext";
-import { ApiClientError, publicApi } from "../services/publicApi";
-import { DonationRequestResult, ItemConditionGrade } from "../types";
-import { CONDITION_GRADE_META } from "../utils/format";
+import { AdministrativeRegionPicker } from "../components/AdministrativeRegionPicker";
+import { showToast } from "../components/AppToast";
+import { ApiClientError, createIdempotencyKey, publicApi, resolveMediaUrl } from "../services/publicApi";
+import { DonationRequestResult } from "../types";
+import { downloadDonationReceiptPdf } from "../utils/donationPdf";
+
+const MAX_FOTOS = 3;
+const MAX_FOTO_BYTES = 5 * 1024 * 1024;
+const ALLOWED_FOTO_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+]);
 
 type DonationFieldErrors = Partial<
   Record<
     | "nama_donatur"
-    | "kontak_donatur"
-    | "nama_barang"
-    | "jumlah"
-    | "persetujuan_jual"
-    | "persetujuan_media",
+    | "no_hp"
+    | "ringkasan_barang"
+    | "fotos"
+    | "wilayah"
+    | "alamat_singkat"
+    | "perkiraan_jumlah"
+    | "catatan",
     string
   >
 >;
 
-const CARA_TERIMA_OPTIONS = [
-  { label: "Diantar ke titik kumpul", value: "diantar" },
-  { label: "Dijemput petugas (Bandung)", value: "dijemput" },
+const TRACK_STEPS = [
+  { key: "diajukan", label: "Diajukan" },
+  { key: "dijadwalkan", label: "Dijadwalkan" },
+  { key: "diambil", label: "Diambil" },
+  { key: "selesai", label: "Selesai" },
 ];
 
+const formatWilayahLabel = (
+  wilayah: DonationRequestResult["wilayah"]
+): string => {
+  if (!wilayah) return "-";
+  if (typeof wilayah === "string") return wilayah;
+  return wilayah.full_name || wilayah.nama || "-";
+};
+
 export const DonationPage: React.FC = () => {
-  const { categories, settings } = useStorefront();
+  const [activeTab, setActiveTab] = useState<"ajukan" | "lacak">("ajukan");
 
   const [namaDonatur, setNamaDonatur] = useState("");
-  const [kontakDonatur, setKontakDonatur] = useState("");
-  const [wilayah, setWilayah] = useState("");
-  const [preferensiAnonim, setPreferensiAnonim] = useState(true);
-  const [namaBarang, setNamaBarang] = useState("");
-  const [kategoriUuid, setKategoriUuid] = useState("");
-  const [kondisiGrade, setKondisiGrade] =
-    useState<ItemConditionGrade>("baik");
-  const [jumlah, setJumlah] = useState<number>(1);
-  const [caraTerima, setCaraTerima] = useState<"diantar" | "dijemput">(
-    "diantar"
-  );
+  const [noHp, setNoHp] = useState("");
+  const [ringkasanBarang, setRingkasanBarang] = useState("");
+  const [fotos, setFotos] = useState<File[]>([]);
+  const [fotoPreviews, setFotoPreviews] = useState<string[]>([]);
+  const [regionCodes, setRegionCodes] = useState<string[]>([]);
+  const [alamatSingkat, setAlamatSingkat] = useState("");
+  const [perkiraanJumlah, setPerkiraanJumlah] = useState<number>(1);
   const [catatan, setCatatan] = useState("");
-  const [persetujuanJual, setPersetujuanJual] = useState(false);
-  const [persetujuanMedia, setPersetujuanMedia] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<DonationFieldErrors>({});
   const [result, setResult] = useState<DonationRequestResult | null>(null);
+
+  const [trackCode, setTrackCode] = useState("");
+  const [tracking, setTracking] = useState(false);
+  const [trackError, setTrackError] = useState<string | null>(null);
+  const [trackedResult, setTrackedResult] =
+    useState<DonationRequestResult | null>(null);
 
   useEffect(() => {
     document.title = "Ajukan Donasi Barang · Barokahinn";
   }, []);
 
-  const categoryOptions = useMemo(
-    () => categories.map((cat) => ({ label: cat.nama, value: cat.uuid })),
-    [categories]
-  );
+  useEffect(() => {
+    const urls = fotos.map((file) => URL.createObjectURL(file));
+    setFotoPreviews(urls);
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [fotos]);
 
-  const conditionOptions = useMemo(
-    () =>
-      Object.entries(CONDITION_GRADE_META).map(([key, meta]) => ({
-        label: meta.label,
-        value: key,
-      })),
-    []
-  );
+  const handleFotoSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const incoming = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!incoming.length) return;
+
+    const validIncoming: File[] = [];
+    for (const file of incoming) {
+      if (!ALLOWED_FOTO_TYPES.has(file.type.toLowerCase())) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          fotos: "Format foto harus JPG, JPEG, PNG, atau WEBP.",
+        }));
+        continue;
+      }
+      if (file.size > MAX_FOTO_BYTES) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          fotos: "Ukuran tiap foto maksimal 5 MB.",
+        }));
+        continue;
+      }
+      validIncoming.push(file);
+    }
+
+    if (!validIncoming.length) return;
+
+    setFotos((prev) => {
+      const merged = [...prev, ...validIncoming].slice(0, MAX_FOTOS);
+      if (prev.length + validIncoming.length > MAX_FOTOS) {
+        showToast({
+          severity: "warn",
+          summary: "Maksimal 3 foto",
+          detail: "Hanya 3 foto pertama yang dilampirkan.",
+        });
+      }
+      return merged;
+    });
+    setFieldErrors((prev) => ({ ...prev, fotos: undefined }));
+  };
+
+  const removeFoto = (index: number) => {
+    setFotos((prev) => prev.filter((_, idx) => idx !== index));
+  };
 
   const validateForm = (): boolean => {
     const nextErrors: DonationFieldErrors = {};
 
-    if (!namaDonatur.trim()) {
-      nextErrors.nama_donatur = "Nama donatur wajib diisi.";
+    if (namaDonatur.trim().length < 2) {
+      nextErrors.nama_donatur = "Nama donatur minimal 2 karakter.";
     }
-    const cleanedPhone = kontakDonatur.replace(/[\s-]/g, "");
+    const cleanedPhone = noHp.replace(/[\s-]/g, "");
     if (!cleanedPhone) {
-      nextErrors.kontak_donatur = "Nomor WhatsApp / HP wajib diisi.";
+      nextErrors.no_hp = "Nomor HP / WhatsApp wajib diisi.";
     } else if (!/^(\+?62|0)8\d{7,12}$/.test(cleanedPhone)) {
-      nextErrors.kontak_donatur =
-        "Masukkan nomor HP/WhatsApp Indonesia yang valid (contoh: 081234567890).";
+      nextErrors.no_hp =
+        "Masukkan nomor HP/WhatsApp yang valid (contoh: 081234567890).";
     }
-    if (!namaBarang.trim()) {
-      nextErrors.nama_barang = "Nama / jenis barang wajib diisi.";
+    if (ringkasanBarang.trim().length < 3) {
+      nextErrors.ringkasan_barang = "Ringkasan barang minimal 3 karakter.";
     }
-    if (jumlah < 1 || jumlah > 100) {
-      nextErrors.jumlah = "Jumlah unit harus antara 1 sampai 100.";
+    if (fotos.length < 1 || fotos.length > MAX_FOTOS) {
+      nextErrors.fotos = "Lampirkan minimal 1 foto barang (maksimal 3 foto).";
     }
-    if (!persetujuanJual) {
-      nextErrors.persetujuan_jual =
-        "Anda harus menyetujui izin penjualan barang.";
+    if (!regionCodes[0]) {
+      nextErrors.wilayah = "Pilih wilayah Anda terlebih dahulu.";
     }
-    if (!persetujuanMedia) {
-      nextErrors.persetujuan_media =
-        "Anda harus menyetujui izin publikasi foto/video barang.";
+    if (alamatSingkat.trim().length < 5) {
+      nextErrors.alamat_singkat = "Alamat singkat minimal 5 karakter.";
+    }
+    if (perkiraanJumlah < 1 || perkiraanJumlah > 100) {
+      nextErrors.perkiraan_jumlah = "Perkiraan jumlah harus antara 1 sampai 100.";
+    }
+    if (catatan.trim().length > 500) {
+      nextErrors.catatan = "Catatan maksimal 500 karakter.";
     }
 
     setFieldErrors(nextErrors);
@@ -106,530 +169,613 @@ export const DonationPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-
-    if (!validateForm()) {
-      setError("Mohon lengkapi seluruh kolom wajib dan persetujuan di bawah.");
-      return;
-    }
+    if (!validateForm()) return;
 
     setSubmitting(true);
     try {
-      const res = await publicApi.createDonationRequest({
-        nama_donatur: namaDonatur.trim(),
-        kontak_donatur: kontakDonatur.trim(),
-        wilayah: wilayah.trim() || undefined,
-        preferensi_anonim: preferensiAnonim,
-        nama_barang: namaBarang.trim(),
-        kategori_uuid: kategoriUuid || undefined,
-        kondisi_grade: kondisiGrade,
-        jumlah,
-        cara_terima: caraTerima,
-        catatan: catatan.trim() || undefined,
-        persetujuan_jual: persetujuanJual,
-        persetujuan_media: persetujuanMedia,
+      const response = await publicApi.createDonationRequest(
+        {
+          nama_donatur: namaDonatur.trim(),
+          no_hp: noHp.replace(/[\s-]/g, ""),
+          ringkasan_barang: ringkasanBarang.trim(),
+          fotos,
+          province_code: regionCodes[0] || undefined,
+          regency_code: regionCodes[1] || undefined,
+          district_code: regionCodes[2] || undefined,
+          village_code: regionCodes[3] || undefined,
+          alamat_singkat: alamatSingkat.trim(),
+          perkiraan_jumlah: perkiraanJumlah || 1,
+          catatan: catatan.trim() || undefined,
+        },
+        createIdempotencyKey()
+      );
+      setResult(response);
+      setTrackCode(response.kode_pengajuan || response.kode_barang || "");
+      showToast({
+        severity: "success",
+        summary: "Pengajuan donasi diterima",
+        detail: `Kode pengajuan ${response.kode_pengajuan || response.kode_barang} berhasil dibuat.`,
       });
-      setResult(res);
+      void triggerPdfDownload(response);
     } catch (err) {
       if (err instanceof ApiClientError) {
-        if (err.fields) {
-          const mapped: DonationFieldErrors = {};
-          Object.entries(err.fields).forEach(([k, v]) => {
-            const msg = Array.isArray(v) ? v[0] : v;
-            if (
-              [
-                "nama_donatur",
-                "kontak_donatur",
-                "nama_barang",
-                "jumlah",
-                "persetujuan_jual",
-                "persetujuan_media",
-              ].includes(k)
-            ) {
-              mapped[k as keyof DonationFieldErrors] = msg;
-            }
-          });
-          setFieldErrors(mapped);
-        }
         setError(err.message);
       } else {
-        setError("Gagal mengirim pengajuan donasi. Silakan coba lagi.");
+        setError(
+          err instanceof Error ? err.message : "Pengajuan donasi gagal dikirim."
+        );
       }
     } finally {
       setSubmitting(false);
     }
   };
 
-  const resetForm = () => {
-    setNamaBarang("");
-    setKategoriUuid("");
-    setKondisiGrade("baik");
-    setJumlah(1);
-    setCatatan("");
-    setPersetujuanJual(false);
-    setPersetujuanMedia(false);
-    setFieldErrors({});
-    setResult(null);
-    setError(null);
+  const handleTrack = async (e?: React.FormEvent, overrideCode?: string) => {
+    if (e) e.preventDefault();
+    const code = (overrideCode ?? trackCode).trim();
+    if (!code) {
+      setTrackError("Masukkan kode pengajuan donasi.");
+      return;
+    }
+    setTracking(true);
+    setTrackError(null);
+    try {
+      const data = await publicApi.getDonationRequestStatus(code);
+      setTrackedResult(data);
+    } catch (err) {
+      setTrackedResult(null);
+      setTrackError(
+        err instanceof Error
+          ? err.message
+          : "Kode pengajuan donasi tidak ditemukan."
+      );
+    } finally {
+      setTracking(false);
+    }
   };
 
-  if (result) {
-    return (
-      <div className="mx-auto max-w-2xl rounded-kartu-besar border border-teh bg-putih p-6 sm:p-8">
-        <div className="flex items-start gap-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-kartu bg-teh text-putih">
-            <i className="pi pi-check text-xl" aria-hidden="true" />
-          </div>
-          <div className="space-y-2">
-            <h1 className="font-display text-xl font-bold text-tinta">
-              Pengajuan donasi diterima
-            </h1>
-            <p className="text-sm leading-relaxed text-muted">
-              <span lang="su" className="font-semibold text-nila">
-                Hatur nuhun
-              </span>{" "}
-              (Terima kasih) atas niat baik Anda. Pengajuan barang Anda sudah
-              masuk ke antrean admin dengan detail berikut:
-            </p>
-          </div>
-        </div>
+  const triggerPdfDownload = async (targetResult: DonationRequestResult) => {
+    setDownloadingPdf(true);
+    try {
+      await downloadDonationReceiptPdf({
+        result: targetResult,
+        namaDonatur: namaDonatur.trim(),
+        noHp: noHp.replace(/[\s-]/g, ""),
+        ringkasanBarang: ringkasanBarang.trim(),
+        alamatSingkat: alamatSingkat.trim(),
+        perkiraanJumlah: perkiraanJumlah || 1,
+        catatan: catatan.trim() || undefined,
+        localFotos: fotos,
+      });
+      showToast({
+        severity: "info",
+        summary: "Bukti PDF siap",
+        detail: `Bukti pengajuan ${targetResult.kode_pengajuan || targetResult.kode_barang} telah diunduh.`,
+      });
+    } catch {
+      showToast({
+        severity: "warn",
+        summary: "Gagal mengunduh PDF",
+        detail: "Silakan klik tombol Unduh Bukti PDF untuk mencoba lagi.",
+      });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
-        <div className="mt-6 rounded-kartu border border-teh bg-teh-muda p-4 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs text-teh-tua">Kode barang</p>
-              <p className="font-mono text-lg font-bold text-tinta">
-                {result.kode_barang}
-              </p>
-            </div>
-            <Tag
-              value={`Status: ${result.status.toUpperCase()}`}
-              severity="success"
-              rounded
-            />
-          </div>
-          <p className="mt-2 text-xs text-teh-tua">
-            Admin kami akan menghubungi Anda melalui kontak{" "}
-            <strong className="text-tinta">{kontakDonatur}</strong> untuk
-            koordinasi penerimaan & kurasi barang. Data pribadi Anda tidak akan
-            ditampilkan di publik.
-          </p>
-        </div>
+  const resetForm = () => {
+    setResult(null);
+    setError(null);
+    setFieldErrors({});
+    setRingkasanBarang("");
+    setFotos([]);
+    setAlamatSingkat("");
+    setPerkiraanJumlah(1);
+    setCatatan("");
+  };
 
-        <div className="mt-6 flex flex-wrap gap-3">
-          <Button
-            type="button"
-            label="Ajukan barang lain"
-            icon="pi pi-plus"
-            onClick={resetForm}
-          />
-          <Link
-            to="/katalog"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-pil border border-garis bg-putih px-5 py-2.5 text-sm font-semibold text-tinta hover:bg-kertas"
-          >
-            Lihat katalog
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  const activeTrackIdx = trackedResult
+    ? TRACK_STEPS.findIndex(
+      (step) => step.key === trackedResult.status?.toLowerCase()
+    )
+    : -1;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-tinta">
-          Ajukan donasi barang
-        </h1>
-        <p className="mt-1 text-sm text-muted">
-          Serahkan barang layak pakai Anda untuk dikurasi dan dijual oleh admin
-          Barokahinn. Seluruh hasil penjualan digunakan untuk mendanai kegiatan.
-        </p>
-      </div>
-
-      {/* Privacy Notice */}
-      <Message
-        severity="info"
-        className="w-full justify-start"
-        content={
-          <div className="text-left text-xs leading-relaxed">
-            <strong className="block text-sm">Privasi donatur terjaga</strong>
-            Nama, kontak, dan wilayah Anda hanya digunakan admin untuk
-            koordinasi dan <strong>tidak pernah ditampilkan</strong> di
-            storefront publik. Kami juga tidak pernah meminta NIK/KTP.
-          </div>
-        }
-      />
-
-      <form
-        onSubmit={handleSubmit}
-        noValidate
-        className="space-y-6 rounded-kartu-besar border border-garis bg-putih p-6 sm:p-8"
+    <div className="mx-auto max-w-3xl space-y-6">
+      <nav
+        aria-label="Breadcrumb"
+        className="flex items-center gap-2 text-xs text-muted"
       >
-        {error && (
-          <Message
-            severity="error"
-            text={error}
-            className="w-full justify-start"
+        <Link to="/" className="hover:text-nila">
+          Beranda
+        </Link>
+        <span>/</span>
+        <span className="font-medium text-tinta">Barokahinn Barang</span>
+      </nav>
+
+      {/* Header + Mode Switcher */}
+      <section className="rounded-kartu-besar border border-garis bg-putih p-6 sm:p-8">
+        <Tag
+          value="Barokahinn Barang"
+          severity="warning"
+          rounded
+          className="px-3 py-1 text-xs"
+        />
+        <h1 className="font-display mt-3 text-2xl font-bold text-tinta sm:text-3xl">
+          Salurkan Barang Layak Pakai ke Koordinator Terdekat
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Cukup isi data ringkas dan lampirkan 1–3 foto barang di bawah ini. Sistem otomatis meneruskan pengajuan Anda ke Koordinator wilayah terdekat, dan seluruh detail barang akan dilengkapi saat penjemputan.
+        </p>
+
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button
+            type="button"
+            label="Ajukan Barang"
+            icon="pi pi-heart"
+            outlined={activeTab !== "ajukan"}
+            size="small"
+            className="min-h-[44px]"
+            onClick={() => setActiveTab("ajukan")}
           />
-        )}
-
-        {/* Section 1: Data Donatur */}
-        <div className="space-y-4">
-          <h2 className="border-b border-garis pb-2 text-xs font-bold uppercase tracking-wider text-muted">
-            1. Data donatur
-          </h2>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label
-                htmlFor="nama-donatur"
-                className="block text-xs font-semibold text-tinta"
-              >
-                Nama lengkap *
-              </label>
-              <InputText
-                id="nama-donatur"
-                value={namaDonatur}
-                onChange={(e) => {
-                  setNamaDonatur(e.target.value);
-                  if (fieldErrors.nama_donatur) {
-                    setFieldErrors((prev) => ({
-                      ...prev,
-                      nama_donatur: undefined,
-                    }));
-                  }
-                }}
-                placeholder="Nama Anda"
-                invalid={!!fieldErrors.nama_donatur}
-                className="w-full"
-              />
-              {fieldErrors.nama_donatur && (
-                <small className="p-error block">
-                  {fieldErrors.nama_donatur}
-                </small>
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="kontak-donatur"
-                className="block text-xs font-semibold text-tinta"
-              >
-                Nomor WhatsApp / HP *
-              </label>
-              <InputText
-                id="kontak-donatur"
-                type="tel"
-                value={kontakDonatur}
-                onChange={(e) => {
-                  setKontakDonatur(e.target.value);
-                  if (fieldErrors.kontak_donatur) {
-                    setFieldErrors((prev) => ({
-                      ...prev,
-                      kontak_donatur: undefined,
-                    }));
-                  }
-                }}
-                placeholder="081234567890"
-                invalid={!!fieldErrors.kontak_donatur}
-                className="w-full"
-              />
-              {fieldErrors.kontak_donatur && (
-                <small className="p-error block">
-                  {fieldErrors.kontak_donatur}
-                </small>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label
-              htmlFor="wilayah-donatur"
-              className="block text-xs font-semibold text-tinta"
-            >
-              Wilayah (Bandung Raya & sekitarnya)
-            </label>
-            <InputText
-              id="wilayah-donatur"
-              value={wilayah}
-              onChange={(e) => setWilayah(e.target.value)}
-              placeholder="Contoh: Kec. Coblong, Kota Bandung"
-              className="w-full"
-            />
-          </div>
-
-          <div className="flex items-start gap-3 rounded-kartu border border-garis bg-kertas p-3.5 text-xs">
-            <Checkbox
-              inputId="preferensi-anonim"
-              checked={preferensiAnonim}
-              onChange={(e) => setPreferensiAnonim(Boolean(e.checked))}
-            />
-            <label
-              htmlFor="preferensi-anonim"
-              className="cursor-pointer text-tinta"
-            >
-              Tampilkan label anonim{" "}
-              <strong>"{settings?.label_anonim || "Sahabat Berbagi"}"</strong>{" "}
-              di storefront publik (disarankan).
-            </label>
-          </div>
+          <Button
+            type="button"
+            label="Lacak Status Pengajuan"
+            icon="pi pi-search"
+            outlined={activeTab !== "lacak"}
+            size="small"
+            className="min-h-[44px]"
+            onClick={() => setActiveTab("lacak")}
+          />
         </div>
+      </section>
 
-        {/* Section 2: Data Barang */}
-        <div className="space-y-4">
-          <h2 className="border-b border-garis pb-2 text-xs font-bold uppercase tracking-wider text-muted">
-            2. Informasi barang
-          </h2>
+      {activeTab === "ajukan" ? (
+        result ? (
+          <section className="rounded-kartu-besar border border-teh bg-putih p-6 sm:p-8 space-y-5">
+            <div className="flex items-start gap-3">
+              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teh-muda text-teh">
+                <i className="pi pi-check-circle text-xl" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="font-display text-xl font-bold text-tinta">
+                  Pengajuan Donasi Barang Terkirim
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  Simpan kode pengajuan berikut untuk memantau status penjemputan dari Koordinator.
+                </p>
+              </div>
+            </div>
 
-          <div className="space-y-1">
-            <label
-              htmlFor="nama-barang"
-              className="block text-xs font-semibold text-tinta"
-            >
-              Nama / jenis barang *
-            </label>
-            <InputText
-              id="nama-barang"
-              value={namaBarang}
-              onChange={(e) => {
-                setNamaBarang(e.target.value);
-                if (fieldErrors.nama_barang) {
-                  setFieldErrors((prev) => ({
-                    ...prev,
-                    nama_barang: undefined,
-                  }));
-                }
-              }}
-              placeholder="Contoh: Jaket Outdoor Size L, Rice Cooker 1.8L"
-              invalid={!!fieldErrors.nama_barang}
-              className="w-full"
-            />
-            {fieldErrors.nama_barang && (
-              <small className="p-error block">
-                {fieldErrors.nama_barang}
-              </small>
+            <div className="grid gap-4 rounded-kartu border border-garis bg-kertas p-5 sm:grid-cols-2">
+              <div>
+                <p className="text-xs text-muted">Kode Pengajuan</p>
+                <p className="font-display mt-1 text-2xl font-bold text-nila">
+                  {result.kode_pengajuan || result.kode_barang}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted">Status</p>
+                <Tag
+                  value={result.status || "diajukan"}
+                  severity="success"
+                  className="mt-1 uppercase"
+                />
+              </div>
+              {result.koordinator_wilayah && (
+                <div className="sm:col-span-2 border-t border-garis pt-3">
+                  <p className="text-xs text-muted">Koordinator Wilayah Terdekat</p>
+                  <p className="mt-0.5 text-sm font-bold text-tinta">
+                    {result.koordinator_wilayah.nama_toko || "Koordinator Barokahinn"}
+                  </p>
+                  {result.koordinator_wilayah.area_publik && (
+                    <p className="text-xs text-muted">
+                      {result.koordinator_wilayah.area_publik}
+                    </p>
+                  )}
+                </div>
+              )}
+              {!!result.foto_urls?.length && (
+                <div className="sm:col-span-2 border-t border-garis pt-3">
+                  <p className="text-xs text-muted mb-2">Foto Barang Terlampir</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {result.foto_urls.map((url, idx) => (
+                      <img
+                        key={url + idx}
+                        src={resolveMediaUrl(url) || url}
+                        alt={`Foto donasi ${idx + 1}`}
+                        width={160}
+                        height={120}
+                        className="aspect-[4/3] w-full rounded-lg border border-garis object-cover"
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              <Button
+                type="button"
+                label={downloadingPdf ? "Membuat PDF..." : "Unduh Bukti PDF"}
+                icon="pi pi-file-pdf"
+                severity="success"
+                size="small"
+                className="min-h-[44px]"
+                loading={downloadingPdf}
+                disabled={downloadingPdf}
+                onClick={() => void triggerPdfDownload(result)}
+              />
+              <Button
+                type="button"
+                label="Lacak Pengajuan Ini"
+                icon="pi pi-search"
+                outlined
+                size="small"
+                className="min-h-[44px]"
+                onClick={() => {
+                  const code = result.kode_pengajuan || result.kode_barang || "";
+                  setTrackCode(code);
+                  setActiveTab("lacak");
+                  void handleTrack(undefined, code);
+                }}
+              />
+              <Button
+                type="button"
+                label="Ajukan Barang Lain"
+                icon="pi pi-plus"
+                outlined
+                size="small"
+                className="min-h-[44px]"
+                onClick={resetForm}
+              />
+              <Link
+                to="/katalog"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-pil border border-garis px-4 py-2 text-sm font-semibold text-tinta hover:bg-kertas"
+              >
+                Lihat Katalog
+              </Link>
+            </div>
+          </section>
+        ) : (
+          <form
+            onSubmit={handleSubmit}
+            className="form-card space-y-5"
+            noValidate
+          >
+            {error && (
+              <Message
+                severity="error"
+                text={error}
+                className="w-full justify-start"
+              />
             )}
-          </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label
-                htmlFor="kategori-barang"
-                className="block text-xs font-semibold text-tinta"
-              >
-                Kategori
-              </label>
-              <Dropdown
-                inputId="kategori-barang"
-                value={kategoriUuid || null}
-                options={categoryOptions}
-                placeholder="Pilih kategori (opsional)"
-                showClear
-                filter={categoryOptions.length > 3}
-                filterPlaceholder="Cari kategori..."
-                onChange={(e) => setKategoriUuid(String(e.value ?? ""))}
-                className="w-full"
-              />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="form-field">
+                <label htmlFor="donasi-nama">
+                  Nama Donatur <span className="text-bahaya">*</span>
+                </label>
+                <InputText
+                  id="donasi-nama"
+                  value={namaDonatur}
+                  onChange={(e) => setNamaDonatur(e.target.value)}
+                  placeholder="Nama lengkap Anda"
+                  className="w-full"
+                />
+                {fieldErrors.nama_donatur && (
+                  <small className="text-xs text-bahaya">
+                    {fieldErrors.nama_donatur}
+                  </small>
+                )}
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="donasi-hp">
+                  No. HP / WhatsApp <span className="text-bahaya">*</span>
+                </label>
+                <InputText
+                  id="donasi-hp"
+                  type="tel"
+                  value={noHp}
+                  onChange={(e) => setNoHp(e.target.value)}
+                  placeholder="081234567890"
+                  className="w-full"
+                />
+                {fieldErrors.no_hp && (
+                  <small className="text-xs text-bahaya">
+                    {fieldErrors.no_hp}
+                  </small>
+                )}
+              </div>
             </div>
 
-            <div className="space-y-1">
-              <label
-                htmlFor="kondisi-barang"
-                className="block text-xs font-semibold text-tinta"
-              >
-                Perkiraan kondisi *
-              </label>
-              <Dropdown
-                inputId="kondisi-barang"
-                value={kondisiGrade}
-                options={conditionOptions}
-                placeholder="Pilih kondisi barang"
-                filter={conditionOptions.length > 3}
-                filterPlaceholder="Cari kondisi..."
-                onChange={(e) =>
-                  setKondisiGrade(e.value as ItemConditionGrade)
-                }
-                className="w-full"
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label
-                htmlFor="jumlah-barang"
-                className="block text-xs font-semibold text-tinta"
-              >
-                Jumlah unit
+            <div className="form-field">
+              <label htmlFor="donasi-ringkasan">
+                Ringkasan Barang <span className="text-bahaya">*</span>
               </label>
               <InputText
-                id="jumlah-barang"
-                type="number"
-                min={1}
-                max={100}
-                value={String(jumlah)}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value, 10);
-                  setJumlah(
-                    Number.isNaN(val) ? 1 : Math.max(1, Math.min(100, val))
+                id="donasi-ringkasan"
+                value={ringkasanBarang}
+                onChange={(e) => setRingkasanBarang(e.target.value)}
+                placeholder="Contoh: 2 dus pakaian layak pakai & 1 set buku anak"
+                className="w-full"
+              />
+              {fieldErrors.ringkasan_barang && (
+                <small className="text-xs text-bahaya">
+                  {fieldErrors.ringkasan_barang}
+                </small>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="donasi-fotos"
+                  className="text-sm font-semibold text-tinta"
+                >
+                  Foto Barang (1–3 foto) <span className="text-bahaya">*</span>
+                </label>
+                <span className="text-xs text-muted">
+                  {fotos.length}/{MAX_FOTOS} foto · JPG/PNG/WEBP maks 5 MB
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                {fotoPreviews.map((previewUrl, idx) => (
+                  <div
+                    key={previewUrl}
+                    className="relative overflow-hidden rounded-kartu border border-garis bg-kertas"
+                  >
+                    <img
+                      src={previewUrl}
+                      alt={`Preview foto barang ${idx + 1}`}
+                      width={200}
+                      height={150}
+                      className="aspect-[4/3] w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeFoto(idx)}
+                      aria-label={`Hapus foto ${idx + 1}`}
+                      className="absolute right-1.5 top-1.5 inline-flex h-8 w-8 items-center justify-center rounded-full bg-tinta/80 text-white hover:bg-bahaya"
+                    >
+                      <i className="pi pi-times text-xs" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+
+                {fotos.length < MAX_FOTOS && (
+                  <label
+                    htmlFor="donasi-fotos"
+                    className="flex aspect-[4/3] min-h-[88px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-kartu border-2 border-dashed border-garis bg-kertas/60 p-3 text-center text-xs font-medium text-muted transition hover:border-nila hover:text-nila"
+                  >
+                    <i className="pi pi-camera text-lg" aria-hidden="true" />
+                    <span>Tambah foto</span>
+                    <input
+                      id="donasi-fotos"
+                      type="file"
+                      accept="image/jpeg,image/jpg,image/png,image/webp"
+                      multiple
+                      onChange={handleFotoSelect}
+                      className="sr-only"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {fieldErrors.fotos && (
+                <small className="block text-xs text-bahaya">
+                  {fieldErrors.fotos}
+                </small>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <AdministrativeRegionPicker
+                value={regionCodes}
+                label="Wilayah Penjemputan / Pengantaran *"
+                onChange={(codes) => setRegionCodes(codes)}
+              />
+              {fieldErrors.wilayah && (
+                <small className="block text-xs text-bahaya">
+                  {fieldErrors.wilayah}
+                </small>
+              )}
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="donasi-alamat">
+                Alamat Singkat <span className="text-bahaya">*</span>
+              </label>
+              <InputText
+                id="donasi-alamat"
+                value={alamatSingkat}
+                onChange={(e) => setAlamatSingkat(e.target.value)}
+                placeholder="Contoh: Jl. Melati No. 12, dekat masjid"
+                className="w-full"
+              />
+              {fieldErrors.alamat_singkat && (
+                <small className="text-xs text-bahaya">
+                  {fieldErrors.alamat_singkat}
+                </small>
+              )}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="form-field">
+                <label htmlFor="donasi-jumlah">Perkiraan Jumlah (Opsional)</label>
+                <InputText
+                  id="donasi-jumlah"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={String(perkiraanJumlah)}
+                  onChange={(e) =>
+                    setPerkiraanJumlah(Math.max(1, Number(e.target.value) || 1))
+                  }
+                  className="w-full"
+                />
+                {fieldErrors.perkiraan_jumlah && (
+                  <small className="text-xs text-bahaya">
+                    {fieldErrors.perkiraan_jumlah}
+                  </small>
+                )}
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="donasi-catatan">Catatan Tambahan (Opsional)</label>
+                <InputTextarea
+                  id="donasi-catatan"
+                  rows={2}
+                  autoResize
+                  maxLength={500}
+                  value={catatan}
+                  onChange={(e) => setCatatan(e.target.value)}
+                  placeholder="Contoh: Bisa dijemput sore setelah jam 16.00"
+                  className="w-full"
+                />
+                {fieldErrors.catatan && (
+                  <small className="text-xs text-bahaya">
+                    {fieldErrors.catatan}
+                  </small>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-garis pt-4">
+              <p className="text-xs text-muted">
+                Nomor HP Anda hanya digunakan oleh koordinator untuk koordinasi penjemputan.
+              </p>
+              <Button
+                type="submit"
+                label={submitting ? "Mengirim..." : "Kirim Pengajuan Donasi"}
+                icon="pi pi-send"
+                loading={submitting}
+                disabled={submitting}
+                className="min-h-[44px]"
+              />
+            </div>
+          </form>
+        )
+      ) : (
+        <section className="form-card space-y-5">
+          <div>
+            <h2 className="text-lg font-bold text-tinta">
+              Lacak Status Pengajuan Barokahinn Barang
+            </h2>
+            <p className="mt-1 text-xs text-muted">
+              Masukkan kode pengajuan untuk melihat progres koordinasi penjemputan tanpa menampilkan data pribadi donatur.
+            </p>
+          </div>
+
+          <form
+            className="flex flex-col gap-3 sm:flex-row"
+            onSubmit={(e) => void handleTrack(e)}
+          >
+            <InputText
+              value={trackCode}
+              onChange={(e) => setTrackCode(e.target.value)}
+              placeholder="Contoh: DON-20261207-XXXX"
+              className="w-full flex-1"
+            />
+            <Button
+              type="submit"
+              label={tracking ? "Mencari..." : "Lacak Status"}
+              icon="pi pi-search"
+              loading={tracking}
+              disabled={tracking}
+              className="min-h-[44px]"
+            />
+          </form>
+
+          {trackError && (
+            <Message
+              severity="error"
+              text={trackError}
+              className="w-full justify-start"
+            />
+          )}
+
+          {trackedResult && (
+            <div className="space-y-4 rounded-kartu border border-garis bg-kertas/60 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs text-muted">Kode Pengajuan</p>
+                  <p className="text-base font-bold text-tinta">
+                    {trackedResult.kode_pengajuan || trackedResult.kode_barang}
+                  </p>
+                </div>
+                <Tag
+                  value={trackedResult.status}
+                  severity="info"
+                  className="uppercase"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {TRACK_STEPS.map((step, idx) => {
+                  const done = activeTrackIdx >= idx;
+                  return (
+                    <div
+                      key={step.key}
+                      className={`rounded-kontrol border px-3 py-2 text-center text-xs font-semibold ${done
+                        ? "border-teh bg-teh-muda text-teh-tua"
+                        : "border-garis bg-putih text-muted"
+                        }`}
+                    >
+                      {step.label}
+                    </div>
                   );
-                  if (fieldErrors.jumlah) {
-                    setFieldErrors((prev) => ({ ...prev, jumlah: undefined }));
-                  }
-                }}
-                invalid={!!fieldErrors.jumlah}
-                className="w-full"
-              />
-              {fieldErrors.jumlah && (
-                <small className="p-error block">{fieldErrors.jumlah}</small>
-              )}
+                })}
+              </div>
+
+              <div className="grid gap-3 border-t border-garis pt-3 text-sm sm:grid-cols-2">
+                <div>
+                  <p className="text-xs text-muted">Ringkasan Barang</p>
+                  <p className="font-medium text-tinta">
+                    {trackedResult.ringkasan_barang || "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted">Wilayah</p>
+                  <p className="font-medium text-tinta">
+                    {formatWilayahLabel(trackedResult.wilayah)}
+                  </p>
+                </div>
+                {trackedResult.koordinator_wilayah && (
+                  <div className="sm:col-span-2">
+                    <p className="text-xs text-muted">Koordinator Wilayah</p>
+                    <p className="font-semibold text-tinta">
+                      {trackedResult.koordinator_wilayah.nama_toko || "Koordinator Barokahinn"}
+                      {trackedResult.koordinator_wilayah.area_publik
+                        ? ` · ${trackedResult.koordinator_wilayah.area_publik}`
+                        : ""}
+                    </p>
+                  </div>
+                )}
+                {!!trackedResult.foto_urls?.length && (
+                  <div className="sm:col-span-2 border-t border-garis pt-3">
+                    <p className="text-xs text-muted mb-2">Foto Barang</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {trackedResult.foto_urls.map((url, idx) => (
+                        <img
+                          key={url + idx}
+                          src={resolveMediaUrl(url) || url}
+                          alt={`Foto pengajuan ${idx + 1}`}
+                          width={160}
+                          height={120}
+                          className="aspect-[4/3] w-full rounded-lg border border-garis object-cover"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="cara-terima"
-                className="block text-xs font-semibold text-tinta"
-              >
-                Cara penyerahan *
-              </label>
-              <Dropdown
-                inputId="cara-terima"
-                value={caraTerima}
-                options={CARA_TERIMA_OPTIONS}
-                placeholder="Pilih cara penyerahan"
-                filter={CARA_TERIMA_OPTIONS.length > 3}
-                filterPlaceholder="Cari cara penyerahan..."
-                onChange={(e) =>
-                  setCaraTerima(e.value as "diantar" | "dijemput")
-                }
-                className="w-full"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label
-              htmlFor="catatan-barang"
-              className="block text-xs font-semibold text-tinta"
-            >
-              Catatan kondisi / kekurangan (opsional)
-            </label>
-            <InputTextarea
-              id="catatan-barang"
-              rows={3}
-              autoResize
-              value={catatan}
-              onChange={(e) => setCatatan(e.target.value)}
-              placeholder="Ceritakan singkat kondisi barang, kelengkapan, atau waktu terbaik untuk dihubungi."
-              className="w-full"
-            />
-          </div>
-        </div>
-
-        {/* Section 3: Persetujuan */}
-        <div className="space-y-3">
-          <h2 className="border-b border-garis pb-2 text-xs font-bold uppercase tracking-wider text-muted">
-            3. Persetujuan donatur *
-          </h2>
-
-          <div
-            className={`space-y-1 rounded-kartu border p-3.5 text-xs ${
-              fieldErrors.persetujuan_jual
-                ? "border-bahaya bg-bahaya-muda"
-                : "border-garis"
-            }`}
-          >
-            <div className="flex items-start gap-3">
-              <Checkbox
-                inputId="persetujuan-jual"
-                checked={persetujuanJual}
-                invalid={!!fieldErrors.persetujuan_jual}
-                onChange={(e) => {
-                  setPersetujuanJual(Boolean(e.checked));
-                  if (fieldErrors.persetujuan_jual) {
-                    setFieldErrors((prev) => ({
-                      ...prev,
-                      persetujuan_jual: undefined,
-                    }));
-                  }
-                }}
-              />
-              <label
-                htmlFor="persetujuan-jual"
-                className="cursor-pointer leading-relaxed text-tinta"
-              >
-                Saya menyatakan barang ini layak pakai dan{" "}
-                <strong>
-                  menyetujui barang ini dikurasi serta dijual oleh pengelola
-                  Barokahinn
-                </strong>{" "}
-                untuk pendanaan kegiatan sosial/keagamaan.
-              </label>
-            </div>
-            {fieldErrors.persetujuan_jual && (
-              <small className="p-error block pl-7">
-                {fieldErrors.persetujuan_jual}
-              </small>
-            )}
-          </div>
-
-          <div
-            className={`space-y-1 rounded-kartu border p-3.5 text-xs ${
-              fieldErrors.persetujuan_media
-                ? "border-bahaya bg-bahaya-muda"
-                : "border-garis"
-            }`}
-          >
-            <div className="flex items-start gap-3">
-              <Checkbox
-                inputId="persetujuan-media"
-                checked={persetujuanMedia}
-                invalid={!!fieldErrors.persetujuan_media}
-                onChange={(e) => {
-                  setPersetujuanMedia(Boolean(e.checked));
-                  if (fieldErrors.persetujuan_media) {
-                    setFieldErrors((prev) => ({
-                      ...prev,
-                      persetujuan_media: undefined,
-                    }));
-                  }
-                }}
-              />
-              <label
-                htmlFor="persetujuan-media"
-                className="cursor-pointer leading-relaxed text-tinta"
-              >
-                Saya{" "}
-                <strong>
-                  menyetujui foto dan video barang ditampilkan di storefront
-                  publik
-                </strong>{" "}
-                Barokahinn (tanpa menampilkan identitas pribadi saya).
-              </label>
-            </div>
-            {fieldErrors.persetujuan_media && (
-              <small className="p-error block pl-7">
-                {fieldErrors.persetujuan_media}
-              </small>
-            )}
-          </div>
-        </div>
-
-        <button
-          type="submit"
-          disabled={submitting}
-          className="btn-cta w-full text-sm"
-        >
-          <i
-            className={`pi ${
-              submitting ? "pi-spin pi-spinner" : "pi-gift"
-            } text-sm`}
-            aria-hidden="true"
-          />
-          <span>
-            {submitting ? "Mengirim pengajuan..." : "Kirim pengajuan donasi"}
-          </span>
-        </button>
-      </form>
+          )}
+        </section>
+      )}
     </div>
   );
 };

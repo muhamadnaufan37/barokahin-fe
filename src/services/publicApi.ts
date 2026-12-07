@@ -3,6 +3,7 @@ import {
   ApiResponse,
   BuyerAddress,
   BuyerAuthResult,
+  BuyerDispute,
   BuyerOrder,
   BuyerOrderPickup,
   BuyerProfileCompleteness,
@@ -16,6 +17,8 @@ import {
   ItemConditionGrade,
   ItemPublicStatus,
   PaginationMeta,
+  ProgramDonatePayload,
+  ProgramDonationResult,
   PublicActivity,
   PublicActivityDetail,
   PublicAdministrativeRegion,
@@ -431,7 +434,11 @@ async function request<T>(
 
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
-  if (options.body && !headers.has("Content-Type")) {
+  if (
+    options.body &&
+    !(options.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -1237,6 +1244,25 @@ export const publicApi = {
     );
   },
 
+  getBuyerDisputes(token: string): Promise<BuyerDispute[]> {
+    return buyerRequest<BuyerDispute[]>("/disputes", token);
+  },
+
+  replyBuyerDispute(
+    token: string,
+    disputeUuid: string,
+    pesan: string
+  ): Promise<unknown> {
+    return buyerRequest(
+      `/disputes/${encodeURIComponent(disputeUuid)}/messages`,
+      token,
+      {
+        method: "POST",
+        body: JSON.stringify({ pesan }),
+      }
+    );
+  },
+
   createBuyerReview(
     token: string,
     uuid: string,
@@ -1272,13 +1298,68 @@ export const publicApi = {
     });
   },
 
-  /** 1.9 Form Pengajuan Donasi Barang */
+  /** 1.9 Form Pengajuan Donasi Barang & Lacak Status */
   createDonationRequest(
-    payload: DonationRequestPayload
+    payload: DonationRequestPayload,
+    idempotencyKey?: string
   ): Promise<DonationRequestResult> {
+    const key = idempotencyKey || createIdempotencyKey();
+    const formData = new FormData();
+    formData.append("nama_donatur", payload.nama_donatur);
+    formData.append("no_hp", payload.no_hp);
+    formData.append("ringkasan_barang", payload.ringkasan_barang);
+    if (payload.province_code) formData.append("province_code", payload.province_code);
+    if (payload.regency_code) formData.append("regency_code", payload.regency_code);
+    if (payload.district_code) formData.append("district_code", payload.district_code);
+    if (payload.village_code) formData.append("village_code", payload.village_code);
+    formData.append("alamat_singkat", payload.alamat_singkat);
+    if (payload.perkiraan_jumlah !== undefined) {
+      formData.append("perkiraan_jumlah", String(payload.perkiraan_jumlah));
+    }
+    if (payload.catatan) {
+      formData.append("catatan", payload.catatan);
+    }
+    (payload.fotos || []).slice(0, 3).forEach((file) => {
+      formData.append("fotos[]", file);
+    });
+
     return request<DonationRequestResult>("/donation-requests", {
       method: "POST",
-      body: JSON.stringify(payload),
+      headers: {
+        "Idempotency-Key": key,
+      },
+      body: formData,
     });
+  },
+
+  getDonationRequestStatus(kode: string): Promise<DonationRequestResult> {
+    return request<DonationRequestResult>(
+      `/donation-requests/${encodeURIComponent(kode)}`
+    );
+  },
+
+  /** 3.1 Donasi Uang Langsung ke Program Charity */
+  donateToProgram(
+    slug: string,
+    payload: ProgramDonatePayload,
+    idempotencyKey?: string
+  ): Promise<ProgramDonationResult> {
+    const key = idempotencyKey || createIdempotencyKey();
+    return request<ProgramDonationResult>(
+      `/programs/${encodeURIComponent(slug)}/donate`,
+      {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": key,
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  getProgramDonationStatus(uuid: string): Promise<ProgramDonationResult> {
+    return request<ProgramDonationResult>(
+      `/programs/donations/${encodeURIComponent(uuid)}`
+    );
   },
 };

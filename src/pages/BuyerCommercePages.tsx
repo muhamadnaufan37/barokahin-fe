@@ -1258,6 +1258,7 @@ export const OrderPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const paymentKey = useRef<string | null>(null);
   const [disputeReason, setDisputeReason] = useState("");
+  const [disputeReplyText, setDisputeReplyText] = useState<Record<string, string>>({});
   const [itemRating, setItemRating] = useState(5);
   const [reviewText, setReviewText] = useState("");
   const [reviewSubmitted, setReviewSubmitted] = useState<boolean>(() =>
@@ -1656,6 +1657,7 @@ export const OrderPage: React.FC = () => {
         summary: "Komplain terkirim",
         detail: "Tim kami akan meninjau laporan pesanan kamu.",
       });
+      await loadOrder();
     } catch (cause) {
       setError(
         cause instanceof ApiClientError &&
@@ -1664,6 +1666,29 @@ export const OrderPage: React.FC = () => {
           : cause instanceof Error
             ? cause.message
             : "Komplain gagal dikirim."
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitDisputeReply = async (disputeUuid: string) => {
+    const pesan = (disputeReplyText[disputeUuid] || "").trim();
+    if (!pesan) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await publicApi.replyBuyerDispute(token, disputeUuid, pesan);
+      setDisputeReplyText((prev) => ({ ...prev, [disputeUuid]: "" }));
+      showToast({
+        severity: "success",
+        summary: "Balasan terkirim",
+        detail: "Pesan balasan komplain sudah dikirim ke koordinator.",
+      });
+      await loadOrder();
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Balasan komplain gagal dikirim."
       );
     } finally {
       setBusy(false);
@@ -2754,6 +2779,131 @@ export const OrderPage: React.FC = () => {
               disabled={busy}
               onClick={() => void confirmReceived()}
             />
+          )}
+
+          {!!order.disputes?.length && (
+            <div className="form-card space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-tinta">
+                  Riwayat &amp; Diskusi Komplain
+                </h2>
+                <p className="mt-0.5 text-xs text-muted">
+                  Pantau tanggapan koordinator dan status putusan admin.
+                </p>
+              </div>
+              <div className="space-y-4">
+                {order.disputes.map((dispute) => (
+                  <div
+                    key={dispute.uuid}
+                    className="space-y-3 rounded-kartu border border-garis bg-kertas/50 p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wide text-nila">
+                        Status: {dispute.status || "diajukan"}
+                      </span>
+                      {dispute.putusan && (
+                        <span className="rounded-pil bg-teh-muda px-2.5 py-0.5 text-xs font-semibold text-teh-tua">
+                          Putusan: {dispute.putusan}
+                        </span>
+                      )}
+                    </div>
+                    {dispute.alasan && (
+                      <p className="text-sm font-medium text-tinta">
+                        {dispute.alasan}
+                      </p>
+                    )}
+                    {dispute.catatan_admin && (
+                      <p className="text-xs text-muted">
+                        Catatan admin: {dispute.catatan_admin}
+                      </p>
+                    )}
+
+                    {!!dispute.messages?.length && (
+                      <ul className="space-y-2 border-t border-garis pt-3">
+                        {dispute.messages.map((msg, idx) => (
+                          <li
+                            key={msg.uuid || msg.id || idx}
+                            className="rounded-kontrol border border-garis bg-putih px-3 py-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+                              <span className="font-semibold text-tinta">
+                                {msg.sender_name || msg.sender_role || "Pengguna"}
+                              </span>
+                              {msg.created_at && (
+                                <span>
+                                  {new Date(msg.created_at).toLocaleString("id-ID")}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-tinta">
+                              {msg.pesan || msg.message}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <div className="flex flex-col gap-2 border-t border-garis pt-3 sm:flex-row">
+                      <InputText
+                        value={disputeReplyText[dispute.uuid] || ""}
+                        onChange={(e) =>
+                          setDisputeReplyText((prev) => ({
+                            ...prev,
+                            [dispute.uuid]: e.target.value,
+                          }))
+                        }
+                        placeholder="Tulis balasan untuk koordinator…"
+                        className="w-full flex-1"
+                      />
+                      <Button
+                        type="button"
+                        label="Kirim balasan"
+                        icon="pi pi-send"
+                        size="small"
+                        className="min-h-[44px]"
+                        disabled={
+                          busy || !(disputeReplyText[dispute.uuid] || "").trim()
+                        }
+                        onClick={() => void submitDisputeReply(dispute.uuid)}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!!order.refunds?.length && (
+            <div className="form-card space-y-3">
+              <h2 className="text-lg font-bold text-tinta">
+                Informasi Pengembalian Dana (Refund)
+              </h2>
+              <ul className="space-y-2">
+                {order.refunds.map((refund, idx) => (
+                  <li
+                    key={refund.uuid || idx}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-kartu border border-teh-muda bg-teh-muda/35 p-3 text-sm"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="font-bold text-tinta">
+                        {formatRupiah(refund.jumlah_idr || 0)}
+                      </p>
+                      {refund.alasan && (
+                        <p className="text-xs text-muted">{refund.alasan}</p>
+                      )}
+                      {refund.bukti_ref && (
+                        <p className="text-xs text-muted">
+                          Ref: <code>{refund.bukti_ref}</code>
+                        </p>
+                      )}
+                    </div>
+                    <span className="rounded-pil bg-putih px-2.5 py-1 text-xs font-semibold uppercase text-teh-tua">
+                      {refund.status || "diproses"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           {(order.status.toLowerCase().includes("diterima") ||

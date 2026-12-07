@@ -413,6 +413,8 @@ export interface CheckoutOrder {
   address_uuid?: string;
   total_idr?: number;
   items?: Array<{ judul: string; price_idr: number }>;
+  disputes?: BuyerDispute[];
+  refunds?: BuyerOrderRefund[];
 }
 
 export interface PaymentInstruction {
@@ -531,6 +533,37 @@ export interface BuyerOrder {
     catatan?: string | null;
   } | null;
   payments?: PaymentInstruction[];
+  disputes?: BuyerDispute[];
+  refunds?: BuyerOrderRefund[];
+}
+
+export interface BuyerDisputeMessage {
+  uuid?: string;
+  id?: number | string;
+  sender_role?: string;
+  sender_name?: string;
+  pesan?: string;
+  message?: string;
+  created_at?: string;
+}
+
+export interface BuyerDispute {
+  uuid: string;
+  status?: string;
+  putusan?: string | null;
+  alasan?: string;
+  catatan_admin?: string | null;
+  created_at?: string;
+  messages?: BuyerDisputeMessage[];
+}
+
+export interface BuyerOrderRefund {
+  uuid?: string;
+  jumlah_idr?: number;
+  alasan?: string | null;
+  status?: string;
+  bukti_ref?: string | null;
+  created_at?: string;
 }
 
 export interface BuyerOrderPickup {
@@ -576,20 +609,58 @@ export interface ImpactReceipt {
 
 export interface DonationRequestPayload {
   nama_donatur: string;
-  kontak_donatur: string;
-  wilayah?: string;
-  preferensi_anonim?: boolean;
-  nama_barang: string;
-  kategori_uuid?: string;
-  kondisi_grade: ItemConditionGrade;
-  jumlah?: number;
-  cara_terima: "diantar" | "dijemput";
+  no_hp: string;
+  ringkasan_barang: string;
+  fotos?: File[];
+  province_code?: string;
+  regency_code?: string;
+  district_code?: string;
+  village_code?: string;
+  alamat_singkat: string;
+  perkiraan_jumlah?: number;
   catatan?: string;
-  persetujuan_jual: boolean;
-  persetujuan_media: boolean;
+}
+
+export interface DonationRequestCoordinator {
+  nama_toko?: string;
+  area_publik?: string;
+  slug?: string;
 }
 
 export interface DonationRequestResult {
-  kode_barang: string;
+  kode_pengajuan: string;
+  kode_barang?: string;
   status: string;
+  ringkasan_barang?: string;
+  foto_urls?: string[];
+  wilayah?: string | { nama?: string; full_name?: string };
+  perkiraan_jumlah?: number;
+  koordinator_wilayah?: DonationRequestCoordinator | null;
+  created_at?: string;
+}
+
+export interface ProgramDonatePayload {
+  amount_idr: number;
+  mode: "snap" | "core_api";
+  donor_name?: string;
+  donor_email?: string;
+  donor_phone?: string;
+  anonim?: boolean;
+  pesan_doa?: string;
+  metode?: "qris" | "va" | "ewallet";
+  bank?: "bca" | "bni" | "bri" | "permata" | "mandiri" | "cimb";
+  ewallet_provider?: "gopay" | "shopeepay";
+}
+
+export interface ProgramDonationResult {
+  uuid: string;
+  order_id?: string;
+  status: string;
+  amount_idr?: number;
+  snap_token?: string;
+  payment_url?: string;
+  redirect_url?: string;
+  client_key?: string;
+  qr_url?: string;
+  payment_instructions?: PaymentInstruction;
 }

@@ -83,7 +83,75 @@ flowchart TD
 | **Detail Barang** | `GET /barokahiin/public/items/{slug}` | Menyertakan `pickup_only`, `media[]`, `toko` (`area_publik`, alamat lengkap **tidak** muncul), dan `segel_kurasi`. |
 | **Estimasi Ongkir** | `GET /barokahiin/public/items/{slug}/shipping-estimate?village_code=32.77.02.1001` | Menerima `village_code` / `district_code` / `regency_code` / `wilayah_code`. Jika `pickup_only === true`, ongkir `0` dan metode `kirim` harus di-disable di UI. |
 | **Voucher Publik** | `GET /barokahiin/public/vouchers` | Daftar voucher aktif yang bisa dipakai di halaman checkout. |
-| **Toko, Program, Dampak, Halaman** | `GET /barokahiin/public/stores`, `/stores/{slug}`, `/stores/{slug}/items`, `/programs`, `/programs/{slug}`, `/impact`, `/pages/{key}`, `/settings` | Konten publik storefront. |
+| **Toko, Program, Dampak, Halaman** | `GET /barokahiin/public/stores`, `/stores/{slug}`, `/stores/{slug}/items`, `/programs`, `/programs/{slug}`, `/impact`, `/pages/{key}`, `/settings` | Konten publik storefront. Field `jam_operasional` pada profil toko (buka setiap hari maupun hari tertentu) bersifat **informasional saja** dan tidak memblokir transaksi pembelian. |
+| **Donasi Uang Program Charity** | `POST /barokahiin/public/programs/{slug}/donate`, `GET /barokahiin/public/programs/donations/{uuid}` | Donasi uang langsung ke Program Charity tanpa membeli barang (Midtrans **Snap** & **Core API**). |
+| **Pengajuan Donasi Barang** | `POST /barokahiin/public/donation-requests`, `GET /barokahiin/public/donation-requests/{kode}` | Form ringkas untuk donatur barang (otomatis diteruskan ke koordinator wilayah terdekat). |
+
+### 3.1 Donasi Uang Langsung ke Program Charity (Tanpa Beli Barang)
+Pengguna (baik publik tanpa login maupun pembeli yang sudah login) dapat langsung berdonasi uang ke program charity yang sedang berjalan (`GET /barokahiin/public/programs/{slug}`):
+
+1. **Buat Transaksi Donasi**: `POST /api/v1/barokahiin/public/programs/{slug}/donate` *(disarankan kirim `Idempotency-Key`)*
+   - **Opsi A — Midtrans Snap** (`mode: "snap"`):
+     ```json
+     {
+       "amount_idr": 100000,
+       "mode": "snap",
+       "donor_name": "Hamba Allah",
+       "donor_email": "donatur@example.com",
+       "donor_phone": "081234567890",
+       "anonim": false,
+       "pesan_doa": "Semoga berkah dan bermanfaat"
+     }
+     ```
+     Respons mengembalikan `data.uuid`, `data.order_id` (`CHARITY-...`), `data.snap_token`, `data.payment_url`, dan `data.client_key`. Buka popup `window.snap.pay(data.snap_token)` seperti alur checkout.
+   - **Opsi B — Midtrans Core API** (`mode: "core_api"`, tampilkan instruksi QRIS / VA / E-Wallet langsung di UI):
+     ```json
+     {
+       "amount_idr": 50000,
+       "mode": "core_api",
+       "metode": "qris",
+       "anonim": true,
+       "pesan_doa": "Barakallah"
+     }
+     ```
+     *(Mendukung `metode`: `"qris"`, `"va"` + `bank: "bca|bni|bri|permata|mandiri|cimb"`, atau `"ewallet"` + `ewallet_provider: "gopay|shopeepay"`. Instruksi bayar tersedia di `data.qr_url`, `data.payment_url`, dan `data.payment_instructions`.)*
+2. **Cek / Polling Status Donasi**: `GET /api/v1/barokahiin/public/programs/donations/{uuid}`
+   - Polling setiap 3–5 detik sampai `data.status === "paid"` *(backend otomatis menyinkronkan status ke Midtrans Core API jika webhook belum masuk)*.
+   - Saat lunas (`paid`), dana otomatis masuk ke `PROGRAM_WALLET` program tersebut sehingga `terkumpul_idr` pada `GET /barokahiin/public/programs/{slug}` langsung bertambah.
+   - Endpoint publik ini **tidak membocorkan PII** (`donor_email` / `donor_phone` tidak dikembalikan).
+
+### 3.2 Menu Donasi Barang — Form Ringkas (`/api/v1/barokahiin/public/donation-requests`)
+Form pengajuan donasi barang di Storefront dibuat **ringkas** agar donatur tidak perlu mengisi detail teknis barang (kategori, grade, berat, harga, SOP). Donatur cukup melampirkan **1 sampai 3 foto barang**, lalu detail lengkap barang akan diisikan oleh **Koordinator terdekat** pada Konsol **setelah barang diambil**.
+
+1. **Kirim Pengajuan Donasi Barang**: `POST /api/v1/barokahiin/public/donation-requests`
+   - **Content-Type**: **`multipart/form-data`** *(disarankan kirim header `Idempotency-Key`)*
+   - **Field wajib**:
+     - `nama_donatur` (string, min 2 karakter)
+     - `no_hp` (string, nomor HP aktif)
+     - `ringkasan_barang` (string, min 3 karakter — contoh: `"2 dus pakaian layak pakai & 1 set buku anak"`)
+     - **`fotos[]`** (**wajib**, **minimal 1 foto, maksimal 3 foto**, format `jpg`/`jpeg`/`png`/`webp`, maks 5 MB per foto)
+     - Kode wilayah (`village_code` / `district_code` / `regency_code` dari dropdown `/public/wilayah/*`)
+     - `alamat_singkat` (string, min 5 karakter)
+   - **Field opsional**: `perkiraan_jumlah` (integer, default `1`), `catatan` (string, maks 500 karakter).
+   - **Contoh `FormData` (JavaScript)**:
+     ```js
+     const fd = new FormData();
+     fd.append("nama_donatur", "Budi Santoso");
+     fd.append("no_hp", "081234560000");
+     fd.append("ringkasan_barang", "2 dus pakaian layak pakai & 1 set buku anak");
+     fd.append("village_code", "32.73.25.1002");
+     fd.append("alamat_singkat", "Jl. Melati No. 12, dekat masjid");
+     fd.append("perkiraan_jumlah", "3");
+     fd.append("catatan", "Bisa dijemput sore setelah jam 16.00");
+     selectedFiles.slice(0, 3).forEach((file) => fd.append("fotos[]", file));
+
+     await storefrontApi.post("/barokahiin/public/donation-requests", fd, {
+       headers: { "Content-Type": "multipart/form-data", "Idempotency-Key": crypto.randomUUID() },
+     });
+     ```
+   - **Auto-Assign Koordinator Terdekat**: backend otomatis mencari Koordinator aktif terdekat dari wilayah kelurahan → kecamatan → kab/kota → provinsi. Respons mengembalikan `data.kode_pengajuan`, `data.status` (`"diajukan"`), **`data.foto_urls[]`**, dan `data.koordinator_wilayah` (`nama_toko`, `area_publik`).
+2. **Lacak Status Pengajuan**: `GET /api/v1/barokahiin/public/donation-requests/{kode_pengajuan}`
+   - Menampilkan `status` (`diajukan` → `dijadwalkan` → `diambil` → `selesai`), `ringkasan_barang`, **`foto_urls[]`**, `wilayah`, dan `koordinator_wilayah` **tanpa membocorkan nomor HP maupun alamat lengkap donatur**.
 
 ---
 
