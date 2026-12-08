@@ -3,6 +3,7 @@ import { MotionConfig } from "motion/react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { AppToast } from "./components/AppToast";
+import { NetworkStatusModal } from "./components/StateModal";
 import { BuyerProvider } from "./context/BuyerContext";
 import { StorefrontProvider } from "./context/StorefrontContext";
 
@@ -102,6 +103,7 @@ export const App: React.FC = () => {
         <StorefrontProvider>
           <BuyerProvider>
             <AppToast />
+            <NetworkStatusModal />
             <Layout>
               <Suspense
                 fallback={

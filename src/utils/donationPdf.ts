@@ -40,9 +40,34 @@ const fileToJpegDataUrl = (file: File): Promise<string | null> =>
     reader.readAsDataURL(file);
   });
 
-const formatWilayah = (wilayah: DonationRequestResult["wilayah"]): string => {
+const extractWilayahPart = (part: unknown): string | null => {
+  if (!part) return null;
+  if (typeof part === "string") return part;
+  if (typeof part === "object") {
+    const obj = part as Record<string, unknown>;
+    const val = obj.nama ?? obj.name ?? obj.label ?? obj.full_name;
+    return typeof val === "string" && val.trim() ? val.trim() : null;
+  }
+  return null;
+};
+
+const formatWilayah = (result: DonationRequestResult): string => {
+  if (typeof result.wilayah_lengkap === "string" && result.wilayah_lengkap) {
+    return result.wilayah_lengkap;
+  }
+  const wilayah = result.wilayah;
   if (!wilayah) return "-";
   if (typeof wilayah === "string") return wilayah;
+  if (typeof wilayah.lengkap === "string" && wilayah.lengkap) {
+    return wilayah.lengkap;
+  }
+  const hierarchy = [
+    extractWilayahPart(wilayah.kelurahan),
+    extractWilayahPart(wilayah.kecamatan),
+    extractWilayahPart(wilayah.kabkota),
+    extractWilayahPart(wilayah.provinsi),
+  ].filter((v): v is string => Boolean(v));
+  if (hierarchy.length > 0) return hierarchy.join(", ");
   return wilayah.full_name || wilayah.nama || "-";
 };
 
@@ -132,8 +157,8 @@ export const downloadDonationReceiptPdf = async (
       "Perkiraan Jumlah",
       `${result.perkiraan_jumlah || input.perkiraanJumlah || 1} unit / paket`,
     ],
-    ["Wilayah", formatWilayah(result.wilayah)],
-    ["Alamat Singkat", input.alamatSingkat || "-"],
+    ["Wilayah", formatWilayah(result)],
+    ["Alamat Singkat", result.alamat_singkat || input.alamatSingkat || "-"],
   ];
 
   if (input.catatan?.trim()) {

@@ -627,13 +627,35 @@ export interface DonationRequestCoordinator {
   slug?: string;
 }
 
+export type DonationWilayahNode =
+  | string
+  | {
+      nama?: string | null;
+      name?: string | null;
+      label?: string | null;
+      kode?: string | null;
+      code?: string | null;
+    };
+
+export interface DonationRequestWilayah {
+  kelurahan?: DonationWilayahNode | null;
+  kecamatan?: DonationWilayahNode | null;
+  kabkota?: DonationWilayahNode | null;
+  provinsi?: DonationWilayahNode | null;
+  lengkap?: string | null;
+  nama?: string | null;
+  full_name?: string | null;
+}
+
 export interface DonationRequestResult {
   kode_pengajuan: string;
   kode_barang?: string;
   status: string;
   ringkasan_barang?: string;
   foto_urls?: string[];
-  wilayah?: string | { nama?: string; full_name?: string };
+  alamat_singkat?: string | null;
+  wilayah?: string | DonationRequestWilayah | null;
+  wilayah_lengkap?: string | null;
   perkiraan_jumlah?: number;
   koordinator_wilayah?: DonationRequestCoordinator | null;
   created_at?: string;

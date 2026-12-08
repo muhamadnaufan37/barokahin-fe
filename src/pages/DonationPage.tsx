@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "primereact/button";
 import { InputText } from "primereact/inputtext";
 import { InputTextarea } from "primereact/inputtextarea";
@@ -41,15 +41,41 @@ const TRACK_STEPS = [
   { key: "selesai", label: "Selesai" },
 ];
 
+const extractWilayahPart = (part: unknown): string | null => {
+  if (!part) return null;
+  if (typeof part === "string") return part;
+  if (typeof part === "object") {
+    const obj = part as Record<string, unknown>;
+    const val = obj.nama ?? obj.name ?? obj.label ?? obj.full_name;
+    return typeof val === "string" && val.trim() ? val.trim() : null;
+  }
+  return null;
+};
+
 const formatWilayahLabel = (
-  wilayah: DonationRequestResult["wilayah"]
+  result: DonationRequestResult
 ): string => {
+  if (typeof result.wilayah_lengkap === "string" && result.wilayah_lengkap) {
+    return result.wilayah_lengkap;
+  }
+  const wilayah = result.wilayah;
   if (!wilayah) return "-";
   if (typeof wilayah === "string") return wilayah;
+  if (typeof wilayah.lengkap === "string" && wilayah.lengkap) {
+    return wilayah.lengkap;
+  }
+  const hierarchy = [
+    extractWilayahPart(wilayah.kelurahan),
+    extractWilayahPart(wilayah.kecamatan),
+    extractWilayahPart(wilayah.kabkota),
+    extractWilayahPart(wilayah.provinsi),
+  ].filter((v): v is string => Boolean(v));
+  if (hierarchy.length > 0) return hierarchy.join(", ");
   return wilayah.full_name || wilayah.nama || "-";
 };
 
 export const DonationPage: React.FC = () => {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<"ajukan" | "lacak">("ajukan");
 
   const [namaDonatur, setNamaDonatur] = useState("");
@@ -375,44 +401,55 @@ export const DonationPage: React.FC = () => {
                   )}
                 </div>
               )}
-              {!!result.foto_urls?.length && (
+              {(result.foto_urls?.length || fotoPreviews.length > 0) && (
                 <div className="sm:col-span-2 border-t border-garis pt-3">
-                  <p className="text-xs text-muted mb-2">Foto Barang Terlampir</p>
-                  <div className="grid grid-cols-3 gap-2">
-                    {result.foto_urls.map((url, idx) => (
-                      <img
-                        key={url + idx}
-                        src={resolveMediaUrl(url) || url}
-                        alt={`Foto donasi ${idx + 1}`}
-                        width={160}
-                        height={120}
-                        className="aspect-[4/3] w-full rounded-lg border border-garis object-cover"
-                      />
-                    ))}
+                  <p className="mb-2 text-xs text-muted">Foto Barang Terlampir</p>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {(result.foto_urls?.length ? result.foto_urls : fotoPreviews).map(
+                      (url, idx) => {
+                        const resolved = resolveMediaUrl(url) || url;
+                        const fallback = fotoPreviews[idx];
+                        return (
+                          <img
+                            key={`${url}-${idx}`}
+                            src={resolved}
+                            alt={`Foto donasi ${idx + 1}`}
+                            width={160}
+                            height={120}
+                            onError={(event) => {
+                              const img = event.currentTarget;
+                              if (fallback && img.src !== fallback) {
+                                img.src = fallback;
+                              }
+                            }}
+                            className="aspect-[4/3] w-full rounded-lg border border-garis bg-putih object-cover"
+                          />
+                        );
+                      }
+                    )}
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-col gap-2.5 border-t border-garis pt-4 sm:flex-row sm:flex-wrap sm:items-center">
               <Button
                 type="button"
                 label={downloadingPdf ? "Membuat PDF..." : "Unduh Bukti PDF"}
                 icon="pi pi-file-pdf"
-                severity="success"
                 size="small"
-                className="min-h-[44px]"
+                className="min-h-[44px] w-full sm:w-auto"
                 loading={downloadingPdf}
                 disabled={downloadingPdf}
                 onClick={() => void triggerPdfDownload(result)}
               />
               <Button
                 type="button"
-                label="Lacak Pengajuan Ini"
+                label="Lacak Pengajuan"
                 icon="pi pi-search"
                 outlined
                 size="small"
-                className="min-h-[44px]"
+                className="min-h-[44px] w-full sm:w-auto"
                 onClick={() => {
                   const code = result.kode_pengajuan || result.kode_barang || "";
                   setTrackCode(code);
@@ -424,17 +461,22 @@ export const DonationPage: React.FC = () => {
                 type="button"
                 label="Ajukan Barang Lain"
                 icon="pi pi-plus"
+                severity="secondary"
                 outlined
                 size="small"
-                className="min-h-[44px]"
+                className="min-h-[44px] w-full sm:w-auto"
                 onClick={resetForm}
               />
-              <Link
-                to="/katalog"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-pil border border-garis px-4 py-2 text-sm font-semibold text-tinta hover:bg-kertas"
-              >
-                Lihat Katalog
-              </Link>
+              <Button
+                type="button"
+                label="Lihat Katalog"
+                icon="pi pi-shopping-bag"
+                severity="secondary"
+                text
+                size="small"
+                className="min-h-[44px] w-full sm:ml-auto sm:w-auto"
+                onClick={() => navigate("/katalog")}
+              />
             </div>
           </section>
         ) : (
@@ -738,11 +780,46 @@ export const DonationPage: React.FC = () => {
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-muted">Wilayah</p>
+                  <p className="text-xs text-muted">Wilayah Lengkap</p>
                   <p className="font-medium text-tinta">
-                    {formatWilayahLabel(trackedResult.wilayah)}
+                    {formatWilayahLabel(trackedResult)}
                   </p>
+                  {typeof trackedResult.wilayah === "object" &&
+                    trackedResult.wilayah &&
+                    (() => {
+                      const kel = extractWilayahPart(
+                        trackedResult.wilayah.kelurahan
+                      );
+                      const kec = extractWilayahPart(
+                        trackedResult.wilayah.kecamatan
+                      );
+                      const kab = extractWilayahPart(
+                        trackedResult.wilayah.kabkota
+                      );
+                      const prov = extractWilayahPart(
+                        trackedResult.wilayah.provinsi
+                      );
+                      const parts = [
+                        kel && `Kel. ${kel}`,
+                        kec && `Kec. ${kec}`,
+                        kab,
+                        prov,
+                      ].filter((v): v is string => Boolean(v));
+                      return parts.length > 0 ? (
+                        <p className="mt-0.5 text-xs text-muted">
+                          {parts.join(" · ")}
+                        </p>
+                      ) : null;
+                    })()}
                 </div>
+                {trackedResult.alamat_singkat && (
+                  <div className="sm:col-span-2">
+                    <p className="text-xs text-muted">Alamat Singkat</p>
+                    <p className="font-medium text-tinta">
+                      {trackedResult.alamat_singkat}
+                    </p>
+                  </div>
+                )}
                 {trackedResult.koordinator_wilayah && (
                   <div className="sm:col-span-2">
                     <p className="text-xs text-muted">Koordinator Wilayah</p>

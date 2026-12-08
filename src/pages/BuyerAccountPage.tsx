@@ -1079,7 +1079,7 @@ export const BuyerAccountPage: React.FC = () => {
                     {sectionTitles.qr}
                   </h2>
                   <p className="mt-1 text-xs text-muted">
-                    Tempel token atau payload QR (<code>barokahiin://qr-login/...</code>)
+                    Tempel token atau payload QR (<code>barokahinn://qr-login/...</code>)
                     dari layar desktop untuk menyetujui login.
                   </p>
                 </div>
@@ -1109,7 +1109,7 @@ export const BuyerAccountPage: React.FC = () => {
                   <InputText
                     value={qrInput}
                     onChange={(e) => setQrInput(e.target.value)}
-                    placeholder="barokahiin://qr-login/..."
+                    placeholder="barokahinn://qr-login/..."
                     className="w-full"
                   />
                   <div>
@@ -1151,261 +1151,261 @@ export const BuyerAccountPage: React.FC = () => {
                   />
                 </div>
 
-            {addresses.length > 0 ? (
-              <ul className="mt-4 space-y-3">
-                {addresses.map((saved) => {
-                  const isDefault = Boolean(saved.utama || saved.is_default);
-                  return (
-                    <li
-                      className={`rounded-kartu border p-4 ${isDefault
-                        ? "border-teh bg-teh-muda/35"
-                        : "border-garis bg-putih"
-                        }`}
-                      key={saved.uuid}
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0 space-y-1 text-sm">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-bold text-tinta">
-                              {saved.penerima}
-                            </p>
-                            {isDefault && (
-                              <span className="rounded-pil bg-teh-muda px-2 py-0.5 text-[11px] font-semibold text-teh-tua">
-                                Utama
-                              </span>
-                            )}
-                            {saved.jenis_tempat && (
-                              <span className="rounded-pil bg-kertas px-2 py-0.5 text-[11px] font-medium capitalize text-muted">
-                                {saved.jenis_tempat}
-                              </span>
-                            )}
+                {addresses.length > 0 ? (
+                  <ul className="mt-4 space-y-3">
+                    {addresses.map((saved) => {
+                      const isDefault = Boolean(saved.utama || saved.is_default);
+                      return (
+                        <li
+                          className={`rounded-kartu border p-4 ${isDefault
+                            ? "border-teh bg-teh-muda/35"
+                            : "border-garis bg-putih"
+                            }`}
+                          key={saved.uuid}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0 space-y-1 text-sm">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-bold text-tinta">
+                                  {saved.penerima}
+                                </p>
+                                {isDefault && (
+                                  <span className="rounded-pil bg-teh-muda px-2 py-0.5 text-[11px] font-semibold text-teh-tua">
+                                    Utama
+                                  </span>
+                                )}
+                                {saved.jenis_tempat && (
+                                  <span className="rounded-pil bg-kertas px-2 py-0.5 text-[11px] font-medium capitalize text-muted">
+                                    {saved.jenis_tempat}
+                                  </span>
+                                )}
+                              </div>
+                              {saved.kontak_penerima && (
+                                <p className="text-xs text-muted">
+                                  {saved.kontak_penerima}
+                                </p>
+                              )}
+                              <p className="text-xs leading-relaxed text-tinta">
+                                {saved.jalan_nomor_enc}
+                                {saved.rt_rw ? `, ${saved.rt_rw}` : ""}
+                                {saved.region_nama ? `, ${saved.region_nama}` : ""}
+                                {saved.kode_pos ? ` ${saved.kode_pos}` : ""}
+                              </p>
+                              {saved.patokan && (
+                                <p className="text-xs text-muted">
+                                  Patokan: {saved.patokan}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                              {!isDefault && (
+                                <Button
+                                  type="button"
+                                  label="Jadikan utama"
+                                  icon="pi pi-star"
+                                  severity="success"
+                                  outlined
+                                  size="small"
+                                  disabled={saving}
+                                  onClick={() => void setDefaultAddress(saved.uuid)}
+                                />
+                              )}
+                              <Button
+                                type="button"
+                                label="Edit"
+                                icon="pi pi-pencil"
+                                outlined
+                                size="small"
+                                disabled={saving}
+                                onClick={() => startEditAddress(saved)}
+                              />
+                              <Button
+                                type="button"
+                                label="Hapus"
+                                icon="pi pi-trash"
+                                severity="danger"
+                                text
+                                size="small"
+                                disabled={saving}
+                                onClick={() => void deleteAddress(saved.uuid)}
+                              />
+                            </div>
                           </div>
-                          {saved.kontak_penerima && (
-                            <p className="text-xs text-muted">
-                              {saved.kontak_penerima}
-                            </p>
-                          )}
-                          <p className="text-xs leading-relaxed text-tinta">
-                            {saved.jalan_nomor_enc}
-                            {saved.rt_rw ? `, ${saved.rt_rw}` : ""}
-                            {saved.region_nama ? `, ${saved.region_nama}` : ""}
-                            {saved.kode_pos ? ` ${saved.kode_pos}` : ""}
-                          </p>
-                          {saved.patokan && (
-                            <p className="text-xs text-muted">
-                              Patokan: {saved.patokan}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                          {!isDefault && (
-                            <Button
-                              type="button"
-                              label="Jadikan utama"
-                              icon="pi pi-star"
-                              severity="success"
-                              outlined
-                              size="small"
-                              disabled={saving}
-                              onClick={() => void setDefaultAddress(saved.uuid)}
-                            />
-                          )}
-                          <Button
-                            type="button"
-                            label="Edit"
-                            icon="pi pi-pencil"
-                            outlined
-                            size="small"
-                            disabled={saving}
-                            onClick={() => startEditAddress(saved)}
-                          />
-                          <Button
-                            type="button"
-                            label="Hapus"
-                            icon="pi pi-trash"
-                            severity="danger"
-                            text
-                            size="small"
-                            disabled={saving}
-                            onClick={() => void deleteAddress(saved.uuid)}
-                          />
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="mt-4 rounded-lg bg-kertas p-4 text-sm text-muted">
-                Belum ada alamat tersimpan.
-              </p>
-            )}
-
-            {addressWarnings.length > 0 && (
-              <div className="mt-4 space-y-3 rounded-kartu border border-kunyit bg-kunyit-muda p-4 text-sm text-kunyit-tua">
-                <p className="font-semibold">
-                  Periksa kembali alamat yang baru disimpan
-                </p>
-                <ul className="list-inside list-disc space-y-1">
-                  {addressWarnings.map((warning) => (
-                    <li key={warning}>{warning}</li>
-                  ))}
-                </ul>
-                <div className="flex items-start gap-2">
-                  <Checkbox
-                    inputId="address-warnings-confirmed"
-                    checked={addressWarningsConfirmed}
-                    onChange={(event) => {
-                      const confirmed = !!event.checked;
-                      setAddressWarningsConfirmed(confirmed);
-                      setAddressWarningReview(
-                        addressWarningsUuid,
-                        addressWarningCodes,
-                        confirmed
+                        </li>
                       );
-                    }}
-                  />
-                  <label htmlFor="address-warnings-confirmed">
-                    Saya sudah memeriksa catatan alamat tersebut.
-                  </label>
-                </div>
-              </div>
-            )}
+                    })}
+                  </ul>
+                ) : (
+                  <p className="mt-4 rounded-lg bg-kertas p-4 text-sm text-muted">
+                    Belum ada alamat tersimpan.
+                  </p>
+                )}
 
-            {showAddressForm && (
-              <form
-                className="mt-5 grid gap-4 border-t border-garis pt-5 sm:grid-cols-2"
-                onSubmit={saveAddress}
-              >
-                <p className="text-sm font-bold text-tinta sm:col-span-2">
-                  {editingAddressUuid ? "Edit alamat" : "Tambah alamat baru"}
-                </p>
-                <label className="form-field">
-                  <span>Nama penerima</span>
-                  <InputText
-                    className="form-input"
-                    required
-                    value={address.penerima}
-                    onChange={(event) =>
-                      setAddress({ ...address, penerima: event.target.value })
-                    }
-                  />
-                </label>
-                <label className="form-field">
-                  <span>Nomor HP penerima</span>
-                  <InputText
-                    className="form-input"
-                    required
-                    inputMode="tel"
-                    value={address.kontak_penerima}
-                    onChange={(event) =>
-                      setAddress({
-                        ...address,
-                        kontak_penerima: event.target.value,
-                      })
-                    }
-                  />
-                </label>
-                <div className="sm:col-span-2">
-                  <AdministrativeRegionPicker
-                    value={addressRegionCodes}
-                    label="Wilayah alamat (pilih sampai kelurahan/desa)"
-                    onChange={(codes) => setAddressRegionCodes(codes)}
-                  />
-                  {addressRegionCodes.length > 0 &&
-                    addressRegionCodes.length < 4 && (
-                      <p className="mt-1.5 text-xs font-medium text-kunyit-tua">
-                        Lanjutkan memilih wilayah sampai tingkat kelurahan/desa.
-                      </p>
-                    )}
-                </div>
-                <label className="form-field">
-                  <span>Kode pos</span>
-                  <InputText
-                    className="form-input"
-                    required
-                    inputMode="numeric"
-                    value={address.kode_pos}
-                    onChange={(event) =>
-                      setAddress({ ...address, kode_pos: event.target.value })
-                    }
-                  />
-                </label>
-                <label className="form-field">
-                  <span>Jenis tempat</span>
-                  <Dropdown
-                    className="form-input"
-                    value={address.jenis_tempat}
-                    options={[
-                      { label: "Rumah", value: "rumah" },
-                      { label: "Apartemen", value: "apartemen" },
-                      { label: "Kantor", value: "kantor" },
-                      { label: "Lainnya", value: "lainnya" },
-                    ]}
-                    onChange={(event) =>
-                      setAddress({ ...address, jenis_tempat: event.value })
-                    }
-                  />
-                </label>
-                <label className="form-field sm:col-span-2">
-                  <span>Jalan dan nomor</span>
-                  <InputText
-                    className="form-input"
-                    required
-                    minLength={8}
-                    value={address.jalan}
-                    onChange={(event) =>
-                      setAddress({ ...address, jalan: event.target.value })
-                    }
-                  />
-                </label>
-                <label className="form-field">
-                  <span>RT/RW</span>
-                  <InputText
-                    className="form-input"
-                    required
-                    value={address.rt_rw}
-                    onChange={(event) =>
-                      setAddress({ ...address, rt_rw: event.target.value })
-                    }
-                  />
-                </label>
-                <label className="form-field">
-                  <span>Patokan</span>
-                  <InputText
-                    className="form-input"
-                    required
-                    value={address.patokan}
-                    onChange={(event) =>
-                      setAddress({ ...address, patokan: event.target.value })
-                    }
-                  />
-                </label>
-                <div className="flex flex-wrap gap-2 sm:col-span-2">
-                  <Button
-                    type="submit"
-                    label={
-                      saving
-                        ? "Menyimpan…"
-                        : editingAddressUuid
-                          ? "Simpan perubahan"
-                          : "Simpan alamat"
-                    }
-                    icon="pi pi-check"
-                    loading={saving}
-                    disabled={saving}
-                    size="small"
-                  />
-                  <Button
-                    type="button"
-                    label="Batal"
-                    outlined
-                    size="small"
-                    onClick={cancelAddressForm}
-                  />
-                </div>
-              </form>
-            )}
+                {addressWarnings.length > 0 && (
+                  <div className="mt-4 space-y-3 rounded-kartu border border-kunyit bg-kunyit-muda p-4 text-sm text-kunyit-tua">
+                    <p className="font-semibold">
+                      Periksa kembali alamat yang baru disimpan
+                    </p>
+                    <ul className="list-inside list-disc space-y-1">
+                      {addressWarnings.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                    <div className="flex items-start gap-2">
+                      <Checkbox
+                        inputId="address-warnings-confirmed"
+                        checked={addressWarningsConfirmed}
+                        onChange={(event) => {
+                          const confirmed = !!event.checked;
+                          setAddressWarningsConfirmed(confirmed);
+                          setAddressWarningReview(
+                            addressWarningsUuid,
+                            addressWarningCodes,
+                            confirmed
+                          );
+                        }}
+                      />
+                      <label htmlFor="address-warnings-confirmed">
+                        Saya sudah memeriksa catatan alamat tersebut.
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {showAddressForm && (
+                  <form
+                    className="mt-5 grid gap-4 border-t border-garis pt-5 sm:grid-cols-2"
+                    onSubmit={saveAddress}
+                  >
+                    <p className="text-sm font-bold text-tinta sm:col-span-2">
+                      {editingAddressUuid ? "Edit alamat" : "Tambah alamat baru"}
+                    </p>
+                    <label className="form-field">
+                      <span>Nama penerima</span>
+                      <InputText
+                        className="form-input"
+                        required
+                        value={address.penerima}
+                        onChange={(event) =>
+                          setAddress({ ...address, penerima: event.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="form-field">
+                      <span>Nomor HP penerima</span>
+                      <InputText
+                        className="form-input"
+                        required
+                        inputMode="tel"
+                        value={address.kontak_penerima}
+                        onChange={(event) =>
+                          setAddress({
+                            ...address,
+                            kontak_penerima: event.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                    <div className="sm:col-span-2">
+                      <AdministrativeRegionPicker
+                        value={addressRegionCodes}
+                        label="Wilayah alamat (pilih sampai kelurahan/desa)"
+                        onChange={(codes) => setAddressRegionCodes(codes)}
+                      />
+                      {addressRegionCodes.length > 0 &&
+                        addressRegionCodes.length < 4 && (
+                          <p className="mt-1.5 text-xs font-medium text-kunyit-tua">
+                            Lanjutkan memilih wilayah sampai tingkat kelurahan/desa.
+                          </p>
+                        )}
+                    </div>
+                    <label className="form-field">
+                      <span>Kode pos</span>
+                      <InputText
+                        className="form-input"
+                        required
+                        inputMode="numeric"
+                        value={address.kode_pos}
+                        onChange={(event) =>
+                          setAddress({ ...address, kode_pos: event.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="form-field">
+                      <span>Jenis tempat</span>
+                      <Dropdown
+                        className="form-input"
+                        value={address.jenis_tempat}
+                        options={[
+                          { label: "Rumah", value: "rumah" },
+                          { label: "Apartemen", value: "apartemen" },
+                          { label: "Kantor", value: "kantor" },
+                          { label: "Lainnya", value: "lainnya" },
+                        ]}
+                        onChange={(event) =>
+                          setAddress({ ...address, jenis_tempat: event.value })
+                        }
+                      />
+                    </label>
+                    <label className="form-field sm:col-span-2">
+                      <span>Jalan dan nomor</span>
+                      <InputText
+                        className="form-input"
+                        required
+                        minLength={8}
+                        value={address.jalan}
+                        onChange={(event) =>
+                          setAddress({ ...address, jalan: event.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="form-field">
+                      <span>RT/RW</span>
+                      <InputText
+                        className="form-input"
+                        required
+                        value={address.rt_rw}
+                        onChange={(event) =>
+                          setAddress({ ...address, rt_rw: event.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="form-field">
+                      <span>Patokan</span>
+                      <InputText
+                        className="form-input"
+                        required
+                        value={address.patokan}
+                        onChange={(event) =>
+                          setAddress({ ...address, patokan: event.target.value })
+                        }
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-2 sm:col-span-2">
+                      <Button
+                        type="submit"
+                        label={
+                          saving
+                            ? "Menyimpan…"
+                            : editingAddressUuid
+                              ? "Simpan perubahan"
+                              : "Simpan alamat"
+                        }
+                        icon="pi pi-check"
+                        loading={saving}
+                        disabled={saving}
+                        size="small"
+                      />
+                      <Button
+                        type="button"
+                        label="Batal"
+                        outlined
+                        size="small"
+                        onClick={cancelAddressForm}
+                      />
+                    </div>
+                  </form>
+                )}
               </section>
             )}
           </div>

@@ -1,3 +1,4 @@
+import { showStateModal } from "../components/StateModal";
 import {
   ApiErrorPayload,
   ApiResponse,
@@ -317,7 +318,16 @@ function getRetryAfterSeconds(value: string | null): number | undefined {
 
 export function resolveMediaUrl(url: string | null | undefined): string | null {
   if (!url) return null;
-  if (/^https?:\/\//i.test(url) || url.startsWith("data:")) {
+  if (url.startsWith("data:") || url.startsWith("blob:")) {
+    return url;
+  }
+  if (/^https?:\/\//i.test(url)) {
+    if (
+      /^https?:\/\/localhost(?=\/|$)/i.test(url) &&
+      /^https?:\/\/(127\.0\.0\.1|localhost):\d+/i.test(RAW_BASE_URL)
+    ) {
+      return url.replace(/^https?:\/\/localhost/i, RAW_BASE_URL);
+    }
     return url;
   }
   const normalizedPath = url.startsWith("/") ? url : `/${url}`;
@@ -449,6 +459,11 @@ async function request<T>(
       headers,
     });
   } catch {
+    const isOffline =
+      typeof navigator !== "undefined" && !navigator.onLine;
+    showStateModal({
+      variant: isOffline ? "offline" : "server-error",
+    });
     throw new ApiClientError(
       "Tidak dapat terhubung ke server Barokahinn. Periksa koneksi internet Anda atau coba beberapa saat lagi.",
       0
@@ -468,6 +483,12 @@ async function request<T>(
       errPayload?.error?.message ||
       errPayload?.message ||
       `Permintaan gagal (kode ${response.status}).`;
+    if (response.status >= 500) {
+      showStateModal({
+        variant: "server-error",
+        description: message,
+      });
+    }
     const fields = errPayload?.error?.fields || errPayload?.errors;
     throw new ApiClientError(message, response.status, fields, {
       code: errPayload?.error?.code,
@@ -601,6 +622,31 @@ function normalizeBuyerOrder(
         item.item?.cover_media?.url ||
         null,
     })),
+  };
+}
+
+function normalizeDonationResult(
+  raw: DonationRequestResult & {
+    fotos?: Array<string | { url?: string; path?: string; foto_url?: string }>;
+    media?: Array<string | { url?: string; path?: string; foto_url?: string }>;
+  }
+): DonationRequestResult {
+  const candidates = raw.foto_urls?.length
+    ? raw.foto_urls
+    : raw.fotos?.length
+      ? raw.fotos
+      : raw.media || [];
+  const normalizedUrls = candidates
+    .map((entry) => {
+      if (typeof entry === "string") return resolveMediaUrl(entry) || entry;
+      const rawUrl = entry?.url || entry?.foto_url || entry?.path;
+      return rawUrl ? resolveMediaUrl(rawUrl) || rawUrl : null;
+    })
+    .filter((u): u is string => Boolean(u));
+
+  return {
+    ...raw,
+    foto_urls: normalizedUrls,
   };
 }
 
@@ -1299,7 +1345,7 @@ export const publicApi = {
   },
 
   /** 1.9 Form Pengajuan Donasi Barang & Lacak Status */
-  createDonationRequest(
+  async createDonationRequest(
     payload: DonationRequestPayload,
     idempotencyKey?: string
   ): Promise<DonationRequestResult> {
@@ -1323,19 +1369,29 @@ export const publicApi = {
       formData.append("fotos[]", file);
     });
 
-    return request<DonationRequestResult>("/donation-requests", {
+    const raw = await request<
+      DonationRequestResult & {
+        fotos?: Array<string | { url?: string; path?: string; foto_url?: string }>;
+        media?: Array<string | { url?: string; path?: string; foto_url?: string }>;
+      }
+    >("/donation-requests", {
       method: "POST",
       headers: {
         "Idempotency-Key": key,
       },
       body: formData,
     });
+    return normalizeDonationResult(raw);
   },
 
-  getDonationRequestStatus(kode: string): Promise<DonationRequestResult> {
-    return request<DonationRequestResult>(
-      `/donation-requests/${encodeURIComponent(kode)}`
-    );
+  async getDonationRequestStatus(kode: string): Promise<DonationRequestResult> {
+    const raw = await request<
+      DonationRequestResult & {
+        fotos?: Array<string | { url?: string; path?: string; foto_url?: string }>;
+        media?: Array<string | { url?: string; path?: string; foto_url?: string }>;
+      }
+    >(`/donation-requests/${encodeURIComponent(kode)}`);
+    return normalizeDonationResult(raw);
   },
 
   /** 3.1 Donasi Uang Langsung ke Program Charity */

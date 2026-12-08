@@ -151,7 +151,7 @@ Form pengajuan donasi barang di Storefront dibuat **ringkas** agar donatur tidak
      ```
    - **Auto-Assign Koordinator Terdekat**: backend otomatis mencari Koordinator aktif terdekat dari wilayah kelurahan → kecamatan → kab/kota → provinsi. Respons mengembalikan `data.kode_pengajuan`, `data.status` (`"diajukan"`), **`data.foto_urls[]`**, dan `data.koordinator_wilayah` (`nama_toko`, `area_publik`).
 2. **Lacak Status Pengajuan**: `GET /api/v1/barokahiin/public/donation-requests/{kode_pengajuan}`
-   - Menampilkan `status` (`diajukan` → `dijadwalkan` → `diambil` → `selesai`), `ringkasan_barang`, **`foto_urls[]`**, `wilayah`, dan `koordinator_wilayah` **tanpa membocorkan nomor HP maupun alamat lengkap donatur**.
+   - Menampilkan `status` (`diajukan` → `dijadwalkan` → `diambil` → `selesai`), `ringkasan_barang`, **`foto_urls[]`**, **`alamat_singkat`**, **`wilayah`** (hirarki lengkap: `kelurahan`, `kecamatan`, `kabkota`, `provinsi`, `lengkap`), **`wilayah_lengkap`**, dan `koordinator_wilayah` *(nomor HP `no_hp` tetap disembunyikan)*.
 
 ---
 
