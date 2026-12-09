@@ -50,6 +50,7 @@ export const HomePage: React.FC = () => {
   const { impact, settings, categories } = useStorefront();
   const { token } = useBuyer();
   const [items, setItems] = useState<PublicItem[]>([]);
+  const [soldSampleItems, setSoldSampleItems] = useState<PublicItem[]>([]);
   const [activities, setActivities] = useState<PublicActivity[]>([]);
   const [pendingOrders, setPendingOrders] = useState<BuyerOrder[]>([]);
   const [vouchers, setVouchers] = useState<PublicVoucher[]>([]);
@@ -87,11 +88,21 @@ export const HomePage: React.FC = () => {
     const loadHomeData = async () => {
       setLoading(true);
       setError(null);
-      const [itemsRes, activitiesRes, vouchersRes] = await Promise.allSettled([
-        publicApi.getItems({ per_page: 8, sort: "terbaru" }),
-        publicApi.getActivities(),
-        publicApi.getPublicVouchers(),
-      ]);
+      const [itemsRes, soldRes, activitiesRes, vouchersRes] =
+        await Promise.allSettled([
+          publicApi.getItems({
+            per_page: 8,
+            sort: "terbaru",
+            status: "terbit",
+          }),
+          publicApi.getItems({
+            per_page: 4,
+            sort: "terbaru",
+            status: "terjual",
+          }),
+          publicApi.getActivities(),
+          publicApi.getPublicVouchers(),
+        ]);
 
       if (!active) return;
 
@@ -103,6 +114,10 @@ export const HomePage: React.FC = () => {
             ? itemsRes.reason.message
             : "Gagal memuat sorotan barang."
         );
+      }
+
+      if (soldRes.status === "fulfilled") {
+        setSoldSampleItems(soldRes.value.items.slice(0, 4));
       }
 
       if (activitiesRes.status === "fulfilled") {
@@ -207,31 +222,31 @@ export const HomePage: React.FC = () => {
                         <span>{statusMeta.label}</span>
                       </span>
                     </div>
-                  <p className="truncate text-sm font-bold text-tinta">
-                    {order.items?.map((i) => i.judul).join(", ") ||
-                      "Pesanan Barokahinn"}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    {typeof order.total_idr === "number" && (
-                      <span className="tabular-nums font-bold text-nila">
-                        {formatRupiah(order.total_idr)}
-                      </span>
-                    )}
-                    {order.hold_expires_at && (
-                      <span className="text-muted">
-                        · Berlaku s.d. {formatDateId(order.hold_expires_at)}
-                      </span>
-                    )}
+                    <p className="truncate text-sm font-bold text-tinta">
+                      {order.items?.map((i) => i.judul).join(", ") ||
+                        "Pesanan Barokahinn"}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {typeof order.total_idr === "number" && (
+                        <span className="tabular-nums font-bold text-nila">
+                          {formatRupiah(order.total_idr)}
+                        </span>
+                      )}
+                      {order.hold_expires_at && (
+                        <span className="text-muted">
+                          · Berlaku s.d. {formatDateId(order.hold_expires_at)}
+                        </span>
+                      )}
+                    </div>
                   </div>
+                  <Link
+                    to={`/pesanan/${encodeURIComponent(order.kode)}`}
+                    className="btn-cta text-xs"
+                  >
+                    <span>Bayar sekarang</span>
+                    <i className="pi pi-arrow-right text-[11px]" aria-hidden="true" />
+                  </Link>
                 </div>
-                <Link
-                  to={`/pesanan/${encodeURIComponent(order.kode)}`}
-                  className="btn-cta text-xs"
-                >
-                  <span>Bayar sekarang</span>
-                  <i className="pi pi-arrow-right text-[11px]" aria-hidden="true" />
-                </Link>
-              </div>
               );
             })}
           </div>
@@ -396,6 +411,39 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
+      {/* Sampel Barang Terjual (Bukti Nyata) */}
+      {!loading && soldSampleItems.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-pil bg-teh-muda px-3 py-1 text-xs font-semibold text-teh-tua">
+                <i className="pi pi-check-circle text-[11px]" aria-hidden="true" />
+                <span>Bukti penyaluran nyata</span>
+              </span>
+              <h2 className="font-display mt-2 text-xl font-bold text-tinta sm:text-2xl">
+                Barang yang sudah terjual
+              </h2>
+              <p className="text-xs text-muted sm:text-sm">
+                Sebagian barang terkurasi yang sudah terjual dan dananya tercatat untuk kegiatan sosial.
+              </p>
+            </div>
+            <Link
+              to="/katalog?status=terjual"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-pil border border-garis bg-putih px-4 py-2 text-sm font-semibold text-nila hover:bg-nila-muda"
+            >
+              <span>Lihat semua terjual</span>
+              <i className="pi pi-arrow-right text-xs" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+            {soldSampleItems.map((item) => (
+              <ItemCard key={item.uuid} item={item} />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Kuitansi Kebaikan (Receipt Interaktif) */}
       <section className="grid grid-cols-1 items-center gap-6 rounded-kartu-besar border border-garis bg-putih p-5 sm:p-6 lg:grid-cols-12 lg:p-8">
         <div className="min-w-0 space-y-3 lg:col-span-6">
@@ -447,9 +495,8 @@ export const HomePage: React.FC = () => {
                   >
                     <span className="flex items-center gap-2 text-sm font-medium text-tinta">
                       <i
-                        className={`pi ${
-                          isOpen ? "pi-chevron-down" : "pi-chevron-right"
-                        } text-[11px] text-nila`}
+                        className={`pi ${isOpen ? "pi-chevron-down" : "pi-chevron-right"
+                          } text-[11px] text-nila`}
                         aria-hidden="true"
                       />
                       <span>{row.label}</span>
@@ -511,11 +558,11 @@ export const HomePage: React.FC = () => {
               const pct =
                 act.target_dana > 0
                   ? Math.min(
-                      100,
-                      Math.round(
-                        (act.dana_terkumpul_rupiah / act.target_dana) * 100
-                      )
+                    100,
+                    Math.round(
+                      (act.dana_terkumpul_rupiah / act.target_dana) * 100
                     )
+                  )
                   : 0;
               return (
                 <Link

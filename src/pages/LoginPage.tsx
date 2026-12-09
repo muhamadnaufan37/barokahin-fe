@@ -3,6 +3,8 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "primereact/button";
 import { InputText } from "primereact/inputtext";
 import { Message } from "primereact/message";
+import { QRCodeSVG } from "qrcode.react";
+import { showToast } from "../components/AppToast";
 import { useBuyer } from "../context/BuyerContext";
 import { ApiClientError, publicApi } from "../services/publicApi";
 import { QrCreateResult } from "../types";
@@ -40,6 +42,7 @@ export const LoginPage: React.FC = () => {
   // Password login state
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   // QR Login state
   const [qrData, setQrData] = useState<QrCreateResult | null>(null);
@@ -472,16 +475,31 @@ export const LoginPage: React.FC = () => {
             >
               Kata sandi *
             </label>
-            <InputText
-              id="login-password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Masukkan kata sandi"
-              className="w-full"
-            />
+            <div className="relative">
+              <InputText
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Masukkan kata sandi"
+                className="w-full pr-11"
+              />
+              <button
+                type="button"
+                aria-label={
+                  showPassword ? "Sembunyikan kata sandi" : "Lihat kata sandi"
+                }
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-kontrol text-muted hover:text-tinta"
+              >
+                <i
+                  className={`pi ${showPassword ? "pi-eye-slash" : "pi-eye"} text-sm`}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
           </div>
           <button type="submit" disabled={busy} className="btn-cta w-full text-sm">
             <i
@@ -512,9 +530,18 @@ export const LoginPage: React.FC = () => {
           ) : (
             <div className="space-y-3 rounded-kartu border border-garis bg-kertas p-4 text-center">
               <p className="text-xs font-semibold text-tinta">
-                Token QR Login (berlaku 3 menit)
+                Pindai QR Login (berlaku 3 menit)
               </p>
-              <code className="block break-all rounded-kontrol border border-garis bg-putih px-3 py-2 font-mono text-xs text-nila">
+              <div className="mx-auto inline-flex rounded-kartu border border-garis bg-putih p-3">
+                <QRCodeSVG
+                  value={qrData.qr_payload}
+                  size={176}
+                  bgColor="#FFFFFF"
+                  fgColor="#171B3D"
+                  includeMargin={false}
+                />
+              </div>
+              <code className="block break-all rounded-kontrol border border-garis bg-putih px-3 py-2 font-mono text-[11px] text-nila">
                 {qrData.qr_payload}
               </code>
               {qrStatusText && (
@@ -530,8 +557,13 @@ export const LoginPage: React.FC = () => {
                   outlined
                   size="small"
                   onClick={() => {
-                    void navigator.clipboard.writeText(qrData.qr_payload);
+                    void navigator.clipboard?.writeText(qrData.qr_payload);
                     setNotice("Payload QR berhasil disalin.");
+                    showToast({
+                      severity: "success",
+                      summary: "Token QR disalin",
+                      detail: "Tempel di menu Profil → Masuk di perangkat lain.",
+                    });
                   }}
                 />
                 <Button

@@ -16,8 +16,9 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item }) => {
   const [adding, setAdding] = useState(false);
 
   const coverSrc = resolveMediaUrl(item.cover_url);
-  const isSold = item.status === "terjual";
-  const isAvailable = item.status === "terbit" && item.stok_tersedia > 0;
+  const isSold = Boolean(item.is_sold) || item.status === "terjual";
+  const isAvailable =
+    !isSold && item.status === "terbit" && item.stok_tersedia > 0;
   const catMeta = getCategoryMeta(item.kategori);
   const isFav = favorites.includes(item.uuid);
   const inCart = cart.some((c) => c.uuid === item.uuid);
@@ -72,7 +73,10 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item }) => {
 
         {/* Top-left: Status lencana + Pita Harga turun */}
         <div className="pointer-events-none absolute left-2.5 top-2.5 flex flex-col items-start gap-1.5">
-          <StatusBadge status={item.status} label={item.status_label} />
+          <StatusBadge
+            status={isSold ? "terjual" : item.status}
+            label={isSold ? "Terjual" : item.status_label}
+          />
           {hasPriceDrop && (
             <span className="inline-flex items-center gap-1 rounded-pil bg-bata px-2.5 py-0.5 text-[10px] font-bold text-putih">
               <i className="pi pi-arrow-down text-[9px]" aria-hidden="true" />

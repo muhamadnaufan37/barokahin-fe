@@ -136,6 +136,8 @@ export interface PublicItem {
   stok_tersedia: number;
   status: ItemPublicStatus;
   status_label: string;
+  is_sold?: boolean;
+  sold_at?: string | null;
   donor_label: string;
   kategori: PublicItemCategoryRef | null;
   kegiatan: PublicItemActivityRef | null;
@@ -160,7 +162,8 @@ export interface PublicItemDetail extends PublicItem {
 
 export interface PublicItemsQuery {
   kategori?: string;
-  status?: ItemPublicStatus;
+  status?: ItemPublicStatus | "terbit,terjual" | string;
+  include_sold?: boolean;
   kondisi?: ItemConditionGrade;
   min_harga?: number;
   max_harga?: number;

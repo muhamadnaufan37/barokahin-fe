@@ -32,6 +32,7 @@ const CONDITION_OPTIONS = [
 
 const STATUS_OPTIONS = [
   { label: "Tersedia", value: "terbit" },
+  { label: "Tersedia & Terjual", value: "terbit,terjual" },
   { label: "Ditahan", value: "dipesan" },
   { label: "Terjual", value: "terjual" },
 ];
@@ -58,7 +59,7 @@ export const CatalogPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const kategori = searchParams.get("kategori") || "";
-  const status = (searchParams.get("status") || "") as ItemPublicStatus | "";
+  const status = searchParams.get("status") || "";
   const kondisi = (searchParams.get("kondisi") || "") as
     | ItemConditionGrade
     | "";
@@ -148,6 +149,7 @@ export const CatalogPage: React.FC = () => {
         const res = await publicApi.getItems({
           kategori: kategori || undefined,
           status: status || undefined,
+          include_sold: status === "terbit,terjual" ? true : undefined,
           kondisi: kondisi || undefined,
           min_harga: minHarga ? Number(minHarga) : undefined,
           max_harga: maxHarga ? Number(maxHarga) : undefined,
@@ -202,12 +204,16 @@ export const CatalogPage: React.FC = () => {
       });
     }
     if (status) {
-      const statusLabels: Record<ItemPublicStatus, string> = {
+      const statusLabels: Record<string, string> = {
         terbit: "Tersedia",
+        "terbit,terjual": "Tersedia & Terjual",
         dipesan: "Ditahan",
         terjual: "Terjual",
       };
-      chips.push({ key: "status", label: `Status: ${statusLabels[status]}` });
+      chips.push({
+        key: "status",
+        label: `Status: ${statusLabels[status] || status}`,
+      });
     }
     if (kondisi) {
       chips.push({

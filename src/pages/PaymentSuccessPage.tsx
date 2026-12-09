@@ -3,14 +3,17 @@ import {
   Link,
   Navigate,
   useLocation,
+  useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
 import { Button } from "primereact/button";
 import { Message } from "primereact/message";
 import { Skeleton } from "primereact/skeleton";
+import { showToast } from "../components/AppToast";
+import { showStateModal } from "../components/StateModal";
 import { useBuyer } from "../context/BuyerContext";
-import { ApiClientError, publicApi } from "../services/publicApi";
+import { ApiClientError, publicApi, resolveMediaUrl } from "../services/publicApi";
 import { BuyerOrder, BuyerOrderPickup, ImpactReceipt } from "../types";
 import {
   formatDateId,
@@ -36,6 +39,7 @@ export const PaymentSuccessPage: React.FC = () => {
   const { code: routeCode } = useParams<{ code: string }>();
   const [searchParams] = useSearchParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const { token } = useBuyer();
 
   const orderCode = useMemo(
@@ -101,6 +105,13 @@ export const PaymentSuccessPage: React.FC = () => {
     } catch (cause) {
       if (cause instanceof ApiClientError && cause.status === 401) {
         setError("Sesi login berakhir. Silakan masuk kembali.");
+        showStateModal({
+          variant: "session-expired",
+          onPrimaryAction: () =>
+            navigate(
+              `/masuk?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`
+            ),
+        });
       } else {
         setError(
           cause instanceof Error
@@ -302,6 +313,11 @@ export const PaymentSuccessPage: React.FC = () => {
                       onClick={() => {
                         void navigator.clipboard?.writeText(pickupCode);
                         setCopiedCode(true);
+                        showToast({
+                          severity: "success",
+                          summary: "Kode ambil disalin",
+                          detail: `Kode ${pickupCode} siap ditunjukkan ke koordinator.`,
+                        });
                       }}
                     />
                   </div>
@@ -342,7 +358,7 @@ export const PaymentSuccessPage: React.FC = () => {
                     <div className="flex min-w-0 items-center gap-3">
                       {item.cover_url ? (
                         <img
-                          src={item.cover_url}
+                          src={resolveMediaUrl(item.cover_url) || item.cover_url}
                           alt={item.judul}
                           width={48}
                           height={48}

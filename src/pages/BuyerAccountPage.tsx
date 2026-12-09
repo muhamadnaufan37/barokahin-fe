@@ -256,6 +256,11 @@ export const BuyerAccountPage: React.FC = () => {
       } else {
         setNotice("Data profil tersimpan.");
       }
+      showToast({
+        severity: "success",
+        summary: "Profil tersimpan",
+        detail: "Data diri dan wilayah tempat tinggal berhasil diperbarui.",
+      });
       await loadAccount();
     } catch (cause) {
       if (cause instanceof ApiClientError && cause.fields) {
@@ -284,6 +289,11 @@ export const BuyerAccountPage: React.FC = () => {
         setProfileCompleteness(res.profile_completeness);
       }
       setNotice("Tautan verifikasi dikirim. Buka email untuk menyelesaikan verifikasi.");
+      showToast({
+        severity: "info",
+        summary: "Tautan verifikasi dikirim",
+        detail: "Periksa kotak masuk email Anda untuk menyelesaikan verifikasi.",
+      });
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Verifikasi email gagal diminta."
@@ -391,6 +401,11 @@ export const BuyerAccountPage: React.FC = () => {
       setNotice(
         editingAddressUuid ? "Alamat diperbarui." : "Alamat tersimpan."
       );
+      showToast({
+        severity: "success",
+        summary: editingAddressUuid ? "Alamat diperbarui" : "Alamat tersimpan",
+        detail: "Daftar alamat pengiriman berhasil diperbarui.",
+      });
       await loadAccount();
     } catch (cause) {
       if (cause instanceof ApiClientError && cause.fields) {
@@ -1095,6 +1110,11 @@ export const BuyerAccountPage: React.FC = () => {
                       await publicApi.approveQrLogin(token, qrInput.trim());
                       setQrInput("");
                       setNotice("Login perangkat lain berhasil disetujui.");
+                      showToast({
+                        severity: "success",
+                        summary: "Login QR disetujui",
+                        detail: "Perangkat lain kini sudah masuk ke akun Anda.",
+                      });
                     } catch (cause) {
                       setError(
                         cause instanceof Error
@@ -1235,11 +1255,11 @@ export const BuyerAccountPage: React.FC = () => {
                       );
                     })}
                   </ul>
-                ) : (
+                ) : !showAddressForm ? (
                   <p className="mt-4 rounded-lg bg-kertas p-4 text-sm text-muted">
                     Belum ada alamat tersimpan.
                   </p>
-                )}
+                ) : null}
 
                 {addressWarnings.length > 0 && (
                   <div className="mt-4 space-y-3 rounded-kartu border border-kunyit bg-kunyit-muda p-4 text-sm text-kunyit-tua">

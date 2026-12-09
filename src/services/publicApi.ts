@@ -104,6 +104,8 @@ interface RawPublicItem {
   stok_tersedia?: number;
   status: ItemPublicStatus;
   status_label?: string;
+  is_sold?: boolean;
+  sold_at?: string | null;
   donor_label?: string;
   kategori?: RawItemReference | null;
   kegiatan?: { uuid: string; judul: string; slug: string } | null;
@@ -179,6 +181,7 @@ function mapPublicItem(item: RawPublicItem): PublicItem {
       502
     );
   }
+  const isSold = Boolean(item.is_sold) || item.status === "terjual";
 
   return {
     uuid: item.uuid,
@@ -193,10 +196,11 @@ function mapPublicItem(item: RawPublicItem): PublicItem {
     harga_baru_rupiah: item.ref_new_price_idr ?? null,
     jalur: item.jalur,
     pickup_only: item.pickup_only ?? false,
-    stok_tersedia:
-      item.stok_tersedia ?? (item.status === "terjual" ? 0 : 1),
+    stok_tersedia: item.stok_tersedia ?? (isSold ? 0 : 1),
     status: item.status,
     status_label: item.status_label || STATUS_LABEL[item.status],
+    is_sold: isSold,
+    sold_at: item.sold_at ?? null,
     donor_label: item.donor_label || "Sahabat Berbagi",
     kategori: category
       ? {
@@ -662,6 +666,10 @@ export const publicApi = {
       q: query.q,
       category: query.kategori,
       status: query.status,
+      include_sold:
+        query.include_sold === undefined
+          ? undefined
+          : String(query.include_sold),
       grade: query.kondisi ? gradeByCondition[query.kondisi] : undefined,
       price_min: query.min_harga,
       price_max: query.max_harga,
@@ -781,6 +789,10 @@ export const publicApi = {
       q: query.q,
       category: query.kategori,
       status: query.status,
+      include_sold:
+        query.include_sold === undefined
+          ? undefined
+          : String(query.include_sold),
       grade: query.kondisi
         ? { sangat_baik: "A", baik: "B", cukup: "C" }[query.kondisi]
         : undefined,

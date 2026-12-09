@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["favicon.svg"],
+      includeAssets: ["Logo_Barokahinn_whitebg.svg", "favicon.svg"],
       manifest: {
         name: "Barokahinn — Storefront Barang Donasi Terkurasi",
         short_name: "Barokahinn",
@@ -20,7 +20,7 @@ export default defineConfig({
         start_url: "/",
         icons: [
           {
-            src: "favicon.svg",
+            src: "Logo_Barokahinn_whitebg.svg",
             sizes: "any",
             type: "image/svg+xml",
             purpose: "any maskable",

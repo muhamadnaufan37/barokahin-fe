@@ -85,9 +85,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             to="/"
             className="flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-pil pr-2"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-pil bg-nila text-putih">
-              <i className="pi pi-heart-fill text-sm" aria-hidden="true" />
-            </div>
+            <img
+              src="/Logo_Barokahinn_whitebg.svg"
+              alt={appName}
+              width={40}
+              height={40}
+              className="h-10 w-10 shrink-0 rounded-xl border border-garis bg-putih object-contain"
+            />
             <div className="leading-tight">
               <span className="font-display block text-base font-bold text-tinta">
                 {appName}
@@ -260,9 +264,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         <div className="mx-auto max-w-[1240px] space-y-2">
           <div className="flex items-center justify-between gap-2">
             <Link to="/" className="flex min-h-[40px] items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-pil bg-nila text-putih">
-                <i className="pi pi-heart-fill text-xs" aria-hidden="true" />
-              </div>
+              <img
+                src="/Logo_Barokahinn_whitebg.svg"
+                alt={appName}
+                width={36}
+                height={36}
+                className="h-9 w-9 shrink-0 rounded-lg border border-garis bg-putih object-contain"
+              />
               <span className="font-display text-base font-bold text-tinta">
                 {appName}
               </span>
@@ -316,10 +324,14 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         <div className="mx-auto max-w-[1240px] px-4 py-8 sm:px-6">
           <div className="grid gap-8 md:grid-cols-3">
             <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-pil bg-nila text-putih">
-                  <i className="pi pi-heart-fill text-xs" aria-hidden="true" />
-                </div>
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/Logo_Barokahinn_whitebg.svg"
+                  alt={appName}
+                  width={36}
+                  height={36}
+                  className="h-9 w-9 shrink-0 rounded-lg border border-garis bg-putih object-contain"
+                />
                 <span className="font-display text-base font-bold text-tinta">
                   {appName}
                 </span>

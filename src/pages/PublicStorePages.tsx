@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Checkbox } from "primereact/checkbox";
 import { Message } from "primereact/message";
 import { Skeleton } from "primereact/skeleton";
 import { ItemCard } from "../components/ItemCard";
@@ -234,6 +235,8 @@ export const StoreDetailPage: React.FC = () => {
   const { slug = "" } = useParams<{ slug: string }>();
   const [store, setStore] = useState<PublicStore | null>(null);
   const [items, setItems] = useState<PublicItem[]>([]);
+  const [itemSearch, setItemSearch] = useState("");
+  const [includeSold, setIncludeSold] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -243,7 +246,10 @@ export const StoreDetailPage: React.FC = () => {
     setError(null);
     Promise.all([
       publicApi.getStoreBySlug(slug),
-      publicApi.getStoreItems(slug, { per_page: 100 }),
+      publicApi.getStoreItems(slug, {
+        per_page: 100,
+        include_sold: includeSold ? true : undefined,
+      }),
     ])
       .then(([storeResult, itemResult]) => {
         if (!active) return;
@@ -289,7 +295,7 @@ export const StoreDetailPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, includeSold]);
 
   if (loading) {
     return (
@@ -468,7 +474,7 @@ export const StoreDetailPage: React.FC = () => {
         </aside>
 
         <div className="space-y-4 lg:col-span-8">
-          <div className="flex items-baseline justify-between gap-2">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 className="font-display text-xl font-bold text-tinta">
                 Barang dari toko ini
@@ -477,19 +483,74 @@ export const StoreDetailPage: React.FC = () => {
                 {items.length} barang terkurasi tersedia di katalog.
               </p>
             </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <label
+                htmlFor="store-include-sold"
+                className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-medium text-tinta"
+              >
+                <Checkbox
+                  inputId="store-include-sold"
+                  checked={includeSold}
+                  onChange={(e) => setIncludeSold(!!e.checked)}
+                />
+                <span>Tampilkan barang terjual</span>
+              </label>
+              {items.length > 6 && (
+                <div className="w-full sm:w-64">
+                  <label htmlFor="store-item-search" className="sr-only">
+                    Cari barang di toko ini
+                  </label>
+                  <input
+                    id="store-item-search"
+                    type="search"
+                    value={itemSearch}
+                    onChange={(e) => setItemSearch(e.target.value)}
+                    placeholder="Cari barang di toko ini…"
+                    className="min-h-[44px] w-full rounded-pil border border-garis-kuat bg-kertas px-4 text-sm text-tinta placeholder:text-muted focus:border-nila focus:bg-putih focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
-          {items.length ? (
-            <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-3">
-              {items.map((item) => (
-                <ItemCard item={item} key={item.uuid} />
-              ))}
-            </div>
-          ) : (
-            <div className="rounded-kartu border border-garis bg-putih p-8 text-center text-sm text-muted">
-              Belum ada barang yang diterbitkan oleh toko ini.
-            </div>
-          )}
+          {(() => {
+            const q = itemSearch.trim().toLowerCase();
+            const filteredItems = q
+              ? items.filter(
+                  (item) =>
+                    item.judul.toLowerCase().includes(q) ||
+                    (item.kategori?.nama || "").toLowerCase().includes(q)
+                )
+              : items;
+
+            if (filteredItems.length > 0) {
+              return (
+                <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-3">
+                  {filteredItems.map((item) => (
+                    <ItemCard item={item} key={item.uuid} />
+                  ))}
+                </div>
+              );
+            }
+
+            return (
+              <div className="space-y-3 rounded-kartu border border-garis bg-putih p-8 text-center">
+                <p className="text-sm text-muted">
+                  {q
+                    ? "Tidak ada barang di toko ini yang cocok dengan pencarianmu."
+                    : "Belum ada barang yang diterbitkan oleh toko ini."}
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Link className="btn-cta text-xs" to="/katalog">
+                    Jelajahi katalog
+                  </Link>
+                  <Link className="secondary-action text-xs" to="/toko">
+                    Lihat toko lain
+                  </Link>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </section>
     </div>

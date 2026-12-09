@@ -292,7 +292,8 @@ export const ItemDetailPage: React.FC = () => {
 
   const catMeta = getCategoryMeta(item.kategori);
   const gradeMeta = CONDITION_GRADE_META[item.kondisi_grade];
-  const canOrder = item.status === "terbit" && item.stok_tersedia > 0;
+  const isSold = Boolean(item.is_sold) || item.status === "terjual";
+  const canOrder = !isSold && item.status === "terbit" && item.stok_tersedia > 0;
   const maxOrderQty = Math.min(50, Math.max(1, item.stok_tersedia));
   const isFav = favorites.includes(item.uuid);
   const inCart = cart.some((c) => c.uuid === item.uuid);
@@ -387,8 +388,8 @@ export const ItemDetailPage: React.FC = () => {
 
             <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5">
               <StatusBadge
-                status={item.status}
-                label={item.status_label}
+                status={isSold ? "terjual" : item.status}
+                label={isSold ? "Terjual" : item.status_label}
                 size="md"
               />
               {hasPriceDrop && (
@@ -942,15 +943,20 @@ export const ItemDetailPage: React.FC = () => {
           ) : (
             <div className="space-y-3 rounded-kartu border border-garis bg-putih p-5">
               <h2 className="text-base font-bold text-tinta">
-                {item.status === "terjual"
+                {isSold
                   ? "Barang ini sudah terjual"
                   : "Barang sedang ditahan"}
               </h2>
               <p className="text-xs leading-relaxed text-muted">
-                {item.status === "terjual"
+                {isSold
                   ? "Alhamdulillah, barang ini sudah terjual dan dananya tercatat untuk kegiatan sosial. Anda dapat melihat barang layak lainnya di katalog."
                   : "Barang ini sedang dalam proses konfirmasi/pembayaran oleh pemesan sebelumnya. Jika pesanan kedaluwarsa, barang akan tersedia kembali."}
               </p>
+              {isSold && item.sold_at && (
+                <p className="text-xs font-medium text-muted">
+                  Terjual pada {formatDateId(item.sold_at)}
+                </p>
+              )}
               <Link
                 to="/katalog"
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-pil bg-nila px-4 py-2.5 text-sm font-semibold text-putih hover:bg-nila-tua"
