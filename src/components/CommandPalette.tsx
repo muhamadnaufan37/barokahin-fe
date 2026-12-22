@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Button } from "primereact/button";
-import { InputText } from "primereact/inputtext";
 import { useNavigate } from "react-router-dom";
 import { PublicCategory } from "../types";
 
@@ -151,7 +149,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="command-overlay"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-tinta/45 px-4 pt-16 backdrop-blur-[2px] sm:pt-24"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -163,7 +161,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby="command-title"
-            className="command-dialog"
+            className="w-full max-w-xl overflow-hidden rounded-pop border border-garis bg-putih text-tinta shadow-float"
             initial={{ opacity: 0, y: 12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
@@ -173,53 +171,88 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             <h2 id="command-title" className="sr-only">
               Pencarian cepat
             </h2>
-            <div className="command-search">
-              <i className="pi pi-search" aria-hidden="true" />
-              <InputText
+            <div className="flex items-center gap-2.5 border-b border-garis px-4 py-3">
+              <i className="pi pi-search text-sm text-muted" aria-hidden="true" />
+              <input
                 ref={inputRef}
+                type="text"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Mau ke mana?"
                 aria-label="Cari halaman atau kategori"
                 aria-controls="command-results"
+                className="min-w-0 flex-1 bg-transparent text-sm text-tinta placeholder:text-muted focus:outline-none"
               />
-              <kbd>Esc</kbd>
+              <button
+                type="button"
+                onClick={onClose}
+                className="cursor-pointer rounded border border-garis bg-kertas px-2 py-0.5 text-[11px] font-semibold text-muted hover:border-nila hover:text-nila"
+              >
+                Esc
+              </button>
             </div>
-            <p className="command-caption">
+            <p className="px-4 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
               {query ? "Hasil pencarian" : "Jelajahi Barokahinn"}
             </p>
-            <ul id="command-results" className="command-results" role="listbox">
+            <ul
+              id="command-results"
+              className="max-h-80 space-y-1 overflow-y-auto px-2 pb-2"
+              role="listbox"
+            >
               {filteredCommands.length ? (
                 filteredCommands.map((command, index) => (
                   <li key={command.href} role="option" aria-selected={index === activeIndex}>
-                    <Button
+                    <button
                       type="button"
-                      className={`command-option ${
-                        index === activeIndex ? "is-active" : ""
+                      className={`flex min-h-[48px] w-full cursor-pointer items-center gap-3 rounded-kartu px-3 py-2 text-left transition-colors ${
+                        index === activeIndex
+                          ? "bg-nila-muda text-nila-tua"
+                          : "text-tinta hover:bg-kertas"
                       }`}
                       onMouseEnter={() => setActiveIndex(index)}
                       onClick={() => runCommand(command.href)}
                     >
-                      <span className="command-option-icon" aria-hidden="true">
-                        <i className={command.icon} />
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                          index === activeIndex
+                            ? "bg-nila text-putih"
+                            : "bg-kertas text-muted"
+                        }`}
+                        aria-hidden="true"
+                      >
+                        <i className={`${command.icon} text-xs`} />
                       </span>
-                      <span className="command-option-copy">
-                        <strong>{command.label}</strong>
-                        <span>{command.description}</span>
+                      <span className="min-w-0 flex-1">
+                        <strong className="block truncate text-sm font-semibold">
+                          {command.label}
+                        </strong>
+                        <span className="block truncate text-xs text-muted">
+                          {command.description}
+                        </span>
                       </span>
-                      <i className="pi pi-arrow-up-left command-option-enter" aria-hidden="true" />
-                    </Button>
+                      <i
+                        className="pi pi-arrow-up-left shrink-0 text-xs text-muted"
+                        aria-hidden="true"
+                      />
+                    </button>
                   </li>
                 ))
               ) : (
-                <li className="command-empty">
+                <li className="px-4 py-6 text-center text-xs text-muted">
                   Belum ada hasil. Coba kata kunci lain.
                 </li>
               )}
             </ul>
-            <div className="command-hint">
-              <span><kbd>↑</kbd><kbd>↓</kbd> untuk memilih</span>
-              <span><kbd>Enter</kbd> untuk membuka</span>
+            <div className="flex items-center justify-between border-t border-garis bg-kertas/60 px-4 py-2 text-[11px] text-muted">
+              <span>
+                <kbd className="rounded border border-garis bg-putih px-1 py-0.5 font-mono text-[10px]">↑</kbd>{" "}
+                <kbd className="rounded border border-garis bg-putih px-1 py-0.5 font-mono text-[10px]">↓</kbd>{" "}
+                untuk memilih
+              </span>
+              <span>
+                <kbd className="rounded border border-garis bg-putih px-1 py-0.5 font-mono text-[10px]">Enter</kbd>{" "}
+                untuk membuka
+              </span>
             </div>
           </motion.div>
         </motion.div>

@@ -704,3 +704,28 @@ body {
   background: var(--garis-kuat);
   border-radius: 9999px;
 }
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #171b3d !important;
+  }
+
+  #root,
+  .p-dialog-mask,
+  .no-print {
+    display: none !important;
+  }
+
+  .invoice-print-only {
+    display: block !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #171b3d !important;
+  }
+}

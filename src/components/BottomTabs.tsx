@@ -4,9 +4,8 @@ import { useBuyer } from "../context/BuyerContext";
 
 export const BottomTabs: React.FC = () => {
   const { pathname } = useLocation();
-  const { cart, token, recentOrderCodes } = useBuyer();
+  const { cart, token } = useBuyer();
   const cartCount = cart.length;
-  const orderCount = token ? recentOrderCodes.length : 0;
   const accountPath = token ? "/akun" : "/masuk";
 
   const tabs = [
@@ -60,14 +59,6 @@ export const BottomTabs: React.FC = () => {
                 aria-label={`${cartCount} barang di keranjang`}
               >
                 {cartCount}
-              </b>
-            )}
-            {t.to === accountPath && orderCount > 0 && (
-              <b
-                className="absolute right-[22%] top-0.5 min-w-[18px] rounded-pil bg-kunyit px-1.5 py-0.5 text-center text-[11px] leading-4 text-tinta"
-                aria-label={`${orderCount} pesanan`}
-              >
-                {orderCount}
               </b>
             )}
           </NavLink>

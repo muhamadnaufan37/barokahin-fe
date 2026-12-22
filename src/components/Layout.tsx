@@ -1,28 +1,63 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Button } from "primereact/button";
+import { Dialog } from "primereact/dialog";
 import { useBuyer } from "../context/BuyerContext";
 import { useStorefront } from "../context/StorefrontContext";
 import { useHideOnScroll } from "../hooks/useHideOnScroll";
+import { PublicRegion } from "../types";
 import { getCategoryMeta } from "../utils/category";
 import { buildWhatsAppLink } from "../utils/format";
 import { BottomTabs } from "./BottomTabs";
+import { CommandPalette } from "./CommandPalette";
+import { RegionPicker } from "./RegionPicker";
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { settings, categories } = useStorefront();
-  const { cart, token, selectedRegion, recentOrderCodes } = useBuyer();
+  const {
+    cart,
+    token,
+    buyerUser,
+    signOut,
+    selectedRegion,
+    setSelectedRegion,
+  } = useBuyer();
   const navigate = useNavigate();
+  const location = useLocation();
   const regionLabel = selectedRegion?.nama || "Semua wilayah";
 
   const [scrolled, setScrolled] = useState(false);
   const [megaOpen, setMegaOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [regionModalOpen, setRegionModalOpen] = useState(false);
+  const [draftRegion, setDraftRegion] = useState<PublicRegion | null>(null);
+  const [draftRegionPath, setDraftRegionPath] = useState<string[]>(
+    selectedRegion?.path || []
+  );
   const [searchFocused, setSearchFocused] = useState(false);
   const [searchText, setSearchText] = useState("");
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const hideMobileBar = useHideOnScroll(12) && !searchFocused && !megaOpen;
 
   const desktopSearchRef = useRef<HTMLInputElement>(null);
   const belanjaBtnRef = useRef<HTMLButtonElement>(null);
   const megaMenuWrapRef = useRef<HTMLDivElement>(null);
+  const accountMenuWrapRef = useRef<HTMLDivElement>(null);
+
+  const buyerFirstName =
+    buyerUser?.nama_lengkap?.trim().split(/\s+/)[0] || "Akun";
+  const buyerInitials = (
+    buyerUser?.nama_lengkap ||
+    buyerUser?.email ||
+    buyerUser?.phone ||
+    "B"
+  )
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || "")
+    .join("");
 
   const appName = import.meta.env.VITE_APP_NAME || "Barokahinn";
   const waLink = buildWhatsAppLink(
@@ -40,30 +75,46 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        desktopSearchRef.current?.focus();
+        setPaletteOpen((prev) => !prev);
       }
-      if (e.key === "Escape" && megaOpen) {
-        setMegaOpen(false);
-        belanjaBtnRef.current?.focus();
+      if (e.key === "Escape") {
+        if (paletteOpen) {
+          setPaletteOpen(false);
+        }
+        if (megaOpen) {
+          setMegaOpen(false);
+          belanjaBtnRef.current?.focus();
+        }
+        if (accountMenuOpen) {
+          setAccountMenuOpen(false);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [megaOpen]);
+  }, [megaOpen, accountMenuOpen, paletteOpen]);
 
   useEffect(() => {
-    if (!megaOpen) return;
+    if (!megaOpen && !accountMenuOpen) return;
     const onClickOutside = (e: MouseEvent) => {
       if (
+        megaOpen &&
         megaMenuWrapRef.current &&
         !megaMenuWrapRef.current.contains(e.target as Node)
       ) {
         setMegaOpen(false);
       }
+      if (
+        accountMenuOpen &&
+        accountMenuWrapRef.current &&
+        !accountMenuWrapRef.current.contains(e.target as Node)
+      ) {
+        setAccountMenuOpen(false);
+      }
     };
     document.addEventListener("mousedown", onClickOutside);
     return () => document.removeEventListener("mousedown", onClickOutside);
-  }, [megaOpen]);
+  }, [megaOpen, accountMenuOpen]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,10 +246,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             onSubmit={handleSearchSubmit}
             className="flex min-w-0 flex-1 max-w-md items-center gap-2 rounded-pil border border-garis-kuat bg-kertas p-1 pl-1.5 focus-within:border-nila focus-within:bg-putih"
           >
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-pil bg-kunyit-muda px-2.5 py-1 text-xs font-semibold text-kunyit-tua">
+            <button
+              type="button"
+              onClick={() => {
+                setDraftRegionPath(selectedRegion?.path || []);
+                setRegionModalOpen(true);
+              }}
+              aria-label={`Ubah lokasi belanja: ${regionLabel}`}
+              className="inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-pil bg-kunyit-muda px-2.5 py-1 text-xs font-semibold text-kunyit-tua transition-colors hover:bg-kunyit hover:text-tinta"
+            >
               <i className="pi pi-map-marker text-[11px]" aria-hidden="true" />
               <span className="max-w-[120px] truncate">{regionLabel}</span>
-            </span>
+              <i className="pi pi-chevron-down text-[9px]" aria-hidden="true" />
+            </button>
 
             <input
               ref={desktopSearchRef}
@@ -210,34 +270,24 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               className="min-w-0 flex-1 bg-transparent px-2 text-sm text-tinta placeholder:text-muted focus:outline-none"
             />
 
-            <kbd className="mr-2 hidden shrink-0 rounded border border-garis bg-putih px-1.5 py-0.5 text-[10px] font-semibold text-muted xl:inline-block">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Buka pencarian cepat (Ctrl+K)"
+              className="mr-2 hidden shrink-0 cursor-pointer rounded border border-garis bg-putih px-1.5 py-0.5 text-[10px] font-semibold text-muted hover:border-nila hover:text-nila xl:inline-block"
+            >
               Ctrl K
-            </kbd>
+            </button>
           </form>
 
-          {/* 5 & 6. Pesanan + Keranjang + Akun / Masuk */}
+          {/* 5 & 6. Keranjang (hanya ikon) + Akun / Masuk & Daftar */}
           <div className="flex shrink-0 items-center gap-2">
-            {token && recentOrderCodes.length > 0 && (
-              <Link
-                to="/pesanan"
-                aria-label={`Pesanan saya, ${recentOrderCodes.length} pesanan`}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-pil border border-kunyit bg-kunyit-muda px-3 text-xs font-semibold text-kunyit-tua transition-colors hover:bg-kunyit hover:text-tinta"
-              >
-                <i className="pi pi-receipt text-xs" aria-hidden="true" />
-                <span className="hidden xl:inline">Pesanan</span>
-                <span className="tabular-nums min-w-[18px] rounded-pil bg-kunyit px-1.5 py-0.5 text-center text-[10px] font-bold leading-4 text-tinta">
-                  {recentOrderCodes.length}
-                </span>
-              </Link>
-            )}
-
             <Link
               to="/keranjang"
               aria-label={`Keranjang belanja, ${cart.length} barang`}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-pil border border-garis bg-putih px-3.5 text-sm font-semibold text-tinta transition-colors hover:border-nila hover:bg-nila-muda hover:text-nila"
+              className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-pil border border-garis bg-putih px-3 text-sm font-semibold text-tinta transition-colors hover:border-nila hover:bg-nila-muda hover:text-nila"
             >
-              <i className="pi pi-shopping-cart text-sm" aria-hidden="true" />
-              <span className="hidden xl:inline">Keranjang</span>
+              <i className="pi pi-shopping-cart text-base" aria-hidden="true" />
               {cart.length > 0 && (
                 <span className="tabular-nums min-w-[20px] rounded-pil bg-bata px-1.5 py-0.5 text-center text-[11px] font-bold leading-4 text-putih">
                   {cart.length}
@@ -245,13 +295,102 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               )}
             </Link>
 
-            <Link
-              to={token ? "/akun" : "/masuk"}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-pil bg-nila px-4 text-sm font-semibold text-putih transition-colors hover:bg-nila-tua"
-            >
-              <i className="pi pi-user text-xs" aria-hidden="true" />
-              <span>{token ? "Akun" : "Masuk"}</span>
-            </Link>
+            {token ? (
+              <div ref={accountMenuWrapRef} className="relative">
+                <button
+                  type="button"
+                  aria-expanded={accountMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setAccountMenuOpen((prev) => !prev)}
+                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-pil bg-nila px-3.5 text-sm font-semibold text-putih transition-colors hover:bg-nila-tua"
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-putih/20 text-[11px] font-bold">
+                    {buyerInitials || "B"}
+                  </span>
+                  <span className="max-w-[96px] truncate">{buyerFirstName}</span>
+                  <i
+                    className={`pi ${accountMenuOpen ? "pi-chevron-up" : "pi-chevron-down"} text-[10px]`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {accountMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-[calc(100%+10px)] z-50 w-60 rounded-pop border border-garis bg-putih p-2 shadow-float"
+                  >
+                    <div className="border-b border-garis px-3 py-2.5">
+                      <p className="truncate text-sm font-bold text-tinta">
+                        {buyerUser?.nama_lengkap || "Pembeli Barokahinn"}
+                      </p>
+                      <p className="truncate text-xs text-muted">
+                        {buyerUser?.email || buyerUser?.phone || "Akun Pembeli"}
+                      </p>
+                    </div>
+                    <div className="py-1">
+                      <Link
+                        to="/akun"
+                        role="menuitem"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex min-h-[44px] items-center gap-2.5 rounded-kartu px-3 text-sm font-medium text-tinta hover:bg-kertas"
+                      >
+                        <i className="pi pi-user text-xs text-muted" aria-hidden="true" />
+                        <span>Profil Saya</span>
+                      </Link>
+                      <Link
+                        to="/pesanan"
+                        role="menuitem"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex min-h-[44px] items-center gap-2.5 rounded-kartu px-3 text-sm font-medium text-tinta hover:bg-kertas"
+                      >
+                        <i className="pi pi-receipt text-xs text-muted" aria-hidden="true" />
+                        <span>Pesanan Saya</span>
+                      </Link>
+                      <Link
+                        to="/favorit"
+                        role="menuitem"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex min-h-[44px] items-center gap-2.5 rounded-kartu px-3 text-sm font-medium text-tinta hover:bg-kertas"
+                      >
+                        <i className="pi pi-heart text-xs text-muted" aria-hidden="true" />
+                        <span>Barang Favorit</span>
+                      </Link>
+                    </div>
+                    <div className="border-t border-garis pt-1">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          signOut();
+                          navigate("/");
+                        }}
+                        className="flex min-h-[44px] w-full cursor-pointer items-center gap-2.5 rounded-kartu px-3 text-left text-sm font-semibold text-bahaya hover:bg-bahaya-muda/40"
+                      >
+                        <i className="pi pi-sign-out text-xs" aria-hidden="true" />
+                        <span>Keluar</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <Link
+                  to="/masuk"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-pil border border-nila bg-putih px-3.5 text-sm font-semibold text-nila transition-colors hover:bg-nila-muda"
+                >
+                  <i className="pi pi-sign-in text-xs" aria-hidden="true" />
+                  <span>Masuk</span>
+                </Link>
+                <Link
+                  to="/daftar"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-pil bg-nila px-4 text-sm font-semibold text-putih transition-colors hover:bg-nila-tua"
+                >
+                  <span>Daftar</span>
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -277,21 +416,28 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </Link>
 
             <div className="flex items-center gap-1.5">
-              {token && recentOrderCodes.length > 0 && (
+              {!token && (
                 <Link
-                  to="/pesanan"
-                  className="inline-flex items-center gap-1 rounded-pil border border-kunyit bg-kunyit-muda px-2.5 py-1 text-xs font-semibold text-kunyit-tua"
+                  to="/masuk"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-pil bg-nila px-3 py-1 text-xs font-semibold text-putih"
                 >
-                  <i className="pi pi-receipt text-[10px]" aria-hidden="true" />
-                  <span>Pesanan ({recentOrderCodes.length})</span>
+                  <span>Masuk</span>
                 </Link>
               )}
-              <span className="inline-flex items-center gap-1 rounded-pil bg-kunyit-muda px-2.5 py-1 text-xs font-semibold text-kunyit-tua">
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftRegionPath(selectedRegion?.path || []);
+                  setRegionModalOpen(true);
+                }}
+                aria-label={`Ubah lokasi belanja: ${regionLabel}`}
+                className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-pil bg-kunyit-muda px-2.5 py-1 text-xs font-semibold text-kunyit-tua"
+              >
                 <i className="pi pi-map-marker text-[11px]" aria-hidden="true" />
-                <span className="max-w-[130px] truncate max-[380px]:max-w-[90px]">
+                <span className="max-w-[120px] truncate max-[380px]:max-w-[85px]">
                   {regionLabel}
                 </span>
-              </span>
+              </button>
             </div>
           </div>
 
@@ -407,6 +553,16 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     Laporan Dana
                   </Link>
                 </li>
+                {import.meta.env.VITE_CONSOLE_URL && (
+                  <li>
+                    <a
+                      href={`${String(import.meta.env.VITE_CONSOLE_URL).replace(/\/+$/, "")}/login`}
+                      className="inline-flex min-h-[44px] items-center text-tinta hover:text-nila"
+                    >
+                      Masuk konsol koordinator
+                    </a>
+                  </li>
+                )}
               </ul>
             </div>
 
@@ -455,6 +611,83 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* Mobile Bottom Tabs (< 1024px) */}
       <BottomTabs />
+
+      <CommandPalette
+        open={paletteOpen}
+        categories={categories}
+        onClose={() => setPaletteOpen(false)}
+      />
+
+      <Dialog
+        visible={regionModalOpen}
+        onHide={() => setRegionModalOpen(false)}
+        header="Pilih Lokasi Belanja"
+        style={{ width: "min(96vw, 42rem)" }}
+        modal
+        dismissableMask
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-muted">
+            Pilih wilayah untuk memfilter barang terdekat dari koordinator di
+            sekitar Anda.
+          </p>
+          <RegionPicker
+            label="Cari atau pilih wilayah"
+            value={draftRegion?.id || selectedRegion?.id || ""}
+            path={draftRegionPath}
+            onChange={(region, path) => {
+              setDraftRegion(region);
+              setDraftRegionPath(path || []);
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-garis pt-3">
+            <Button
+              type="button"
+              label="Reset ke Semua Wilayah"
+              severity="secondary"
+              outlined
+              size="small"
+              onClick={() => {
+                setSelectedRegion(null);
+                setDraftRegion(null);
+                setDraftRegionPath([]);
+                setRegionModalOpen(false);
+                if (location.pathname === "/katalog") {
+                  navigate("/katalog");
+                }
+              }}
+            />
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                label="Batal"
+                text
+                size="small"
+                onClick={() => setRegionModalOpen(false)}
+              />
+              <Button
+                type="button"
+                label="Terapkan Lokasi"
+                icon="pi pi-check"
+                size="small"
+                onClick={() => {
+                  if (draftRegion) {
+                    setSelectedRegion({
+                      id: draftRegion.id,
+                      nama: draftRegion.nama,
+                      path: draftRegionPath,
+                    });
+                  }
+                  setRegionModalOpen(false);
+                  if (location.pathname !== "/katalog") {
+                    navigate("/katalog");
+                  }
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 };

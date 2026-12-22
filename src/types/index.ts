@@ -366,6 +366,9 @@ export interface PublicVoucher {
   starts_at?: string | null;
   ends_at?: string | null;
   valid_until?: string | null;
+  user_used?: number;
+  can_use?: boolean;
+  ineligible_reason?: string | null;
 }
 
 export interface VoucherPreviewResult {
@@ -509,6 +512,8 @@ export interface BuyerOrder {
   disiapkan_pada?: string | null;
   diterima_pada?: string | null;
   selesai_pada?: string | null;
+  can_complain?: boolean;
+  complaint_deadline_at?: string | null;
   alasan_batal?: string | null;
   serah?: "ambil" | "kirim";
   zona?: string;

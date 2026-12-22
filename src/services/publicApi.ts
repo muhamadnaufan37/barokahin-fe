@@ -145,13 +145,14 @@ interface RawProgram {
   terkumpul_idr?: number;
   dana_terkumpul_rupiah?: number;
   total_penggunaan_rupiah?: number | null;
-  status: "berjalan" | "aktif" | "selesai";
+  status: "disetujui" | "berjalan" | "aktif" | "selesai" | "dilaporkan";
   periode_mulai?: string | null;
   periode_selesai?: string | null;
   periode?: string | null;
   diterbitkan_pada?: string | null;
   published_at?: string | null;
   media?: PublicActivityDetail["media"];
+  laporan?: PublicActivityDetail["laporan_penggunaan"];
   laporan_penggunaan?: PublicActivityDetail["laporan_penggunaan"];
 }
 
@@ -228,9 +229,11 @@ function mapPublicItem(item: RawPublicItem): PublicItem {
 
 function mapPublicProgram(program: RawProgram): PublicActivity {
   const status =
-    program.status === "berjalan" || program.status === "aktif"
+    program.status === "disetujui" ||
+    program.status === "berjalan" ||
+    program.status === "aktif"
       ? "aktif"
-      : program.status === "selesai"
+      : program.status === "selesai" || program.status === "dilaporkan"
         ? "selesai"
         : null;
   const target = program.target_idr ?? program.target_dana;
@@ -250,7 +253,7 @@ function mapPublicProgram(program: RawProgram): PublicActivity {
   const period =
     program.periode ||
     (program.periode_mulai && program.periode_selesai
-      ? `${program.periode_mulai} – ${program.periode_selesai}`
+      ? `${program.periode_mulai} s.d. ${program.periode_selesai}`
       : null);
 
   return {
@@ -279,7 +282,7 @@ function mapPublicProgramDetail(program: RawProgram): PublicActivityDetail {
   return {
     ...mapPublicProgram(program),
     media: program.media || [],
-    laporan_penggunaan: program.laporan_penggunaan || [],
+    laporan_penggunaan: program.laporan_penggunaan || program.laporan || [],
   };
 }
 
@@ -546,29 +549,46 @@ function buyerRequest<T>(
   return request<T>(path, { ...options, headers }, BUYER_API_BASE);
 }
 
+type RawBuyerAddressEnvelope =
+  | BuyerAddress
+  | {
+      address: BuyerAddress;
+      warnings?: string[];
+      profile_completeness?: BuyerProfileCompleteness;
+    };
+
 function normalizeBuyerAddress(
-  addr: BuyerAddress,
+  raw: RawBuyerAddressEnvelope,
   fallback: Partial<CreateBuyerAddressPayload> = {}
 ): BuyerAddress {
+  const isEnvelope =
+    typeof raw === "object" &&
+    raw !== null &&
+    "address" in raw &&
+    Boolean(raw.address);
+  const addr = isEnvelope ? raw.address : (raw as BuyerAddress);
   const villageCode =
     addr.village_code ||
     addr.wilayah_code ||
     addr.region?.kode_resmi ||
     fallback.village_code;
   const parts = villageCode ? villageCode.split(".") : [];
+  const resolvedStreet =
+    addr.jalan ||
+    addr.jalan_nomor ||
+    addr.jalan_nomor_enc ||
+    fallback.jalan ||
+    "";
   return {
     ...addr,
     kontak_penerima:
       addr.kontak_penerima ||
       addr.phone_penerima ||
+      (addr as BuyerAddress & { phone_penerima_enc?: string }).phone_penerima_enc ||
       fallback.kontak_penerima ||
       "",
-    jalan:
-      addr.jalan ||
-      addr.jalan_nomor ||
-      addr.jalan_nomor_enc ||
-      fallback.jalan ||
-      "",
+    jalan: resolvedStreet,
+    jalan_nomor_enc: addr.jalan_nomor_enc || resolvedStreet,
     utama: addr.utama ?? addr.is_default ?? fallback.is_default ?? false,
     region_nama: addr.region_nama || addr.region?.nama,
     kode_pos:
@@ -583,6 +603,10 @@ function normalizeBuyerAddress(
       fallback.district_code ||
       (parts.length >= 3 ? `${parts[0]}.${parts[1]}.${parts[2]}` : undefined),
     village_code: villageCode,
+    warnings: isEnvelope ? raw.warnings ?? addr.warnings : addr.warnings,
+    profile_completeness: isEnvelope
+      ? raw.profile_completeness ?? addr.profile_completeness
+      : addr.profile_completeness,
   };
 }
 
@@ -1018,10 +1042,14 @@ export const publicApi = {
       jenis_tempat: payload.jenis_tempat,
       is_default: payload.is_default ?? true,
     };
-    const created = await buyerRequest<BuyerAddress>("/me/addresses", token, {
-      method: "POST",
-      body: JSON.stringify(apiPayload),
-    });
+    const created = await buyerRequest<RawBuyerAddressEnvelope>(
+      "/me/addresses",
+      token,
+      {
+        method: "POST",
+        body: JSON.stringify(apiPayload),
+      }
+    );
     return normalizeBuyerAddress(created, payload);
   },
 
@@ -1051,7 +1079,7 @@ export const publicApi = {
     if (payload.is_default !== undefined)
       apiPayload.is_default = payload.is_default;
 
-    const updated = await buyerRequest<BuyerAddress>(
+    const updated = await buyerRequest<RawBuyerAddressEnvelope>(
       `/me/addresses/${encodeURIComponent(uuid)}`,
       token,
       {
@@ -1078,8 +1106,13 @@ export const publicApi = {
     });
   },
 
-  async getPublicVouchers(): Promise<PublicVoucher[]> {
-    const res = await request<PublicVoucher[] | { items: PublicVoucher[] }>("/vouchers");
+  async getPublicVouchers(token?: string | null): Promise<PublicVoucher[]> {
+    const res = await request<PublicVoucher[] | { items: PublicVoucher[] }>(
+      "/vouchers",
+      token
+        ? { headers: { Authorization: `Bearer ${token}` } }
+        : {}
+    );
     return Array.isArray(res) ? res : res.items || [];
   },
 
@@ -1236,12 +1269,18 @@ export const publicApi = {
     token: string,
     uuid: string
   ): Promise<BuyerOrder> {
-    const raw = await buyerRequest<RawBuyerOrder>(
+    const raw = await buyerRequest<
+      RawBuyerOrder | { synced?: boolean; order: RawBuyerOrder }
+    >(
       `/orders/${encodeURIComponent(uuid)}/sync-payment`,
       token,
       { method: "POST" }
     );
-    return normalizeBuyerOrder(raw);
+    const orderPayload =
+      typeof raw === "object" && raw !== null && "order" in raw && raw.order
+        ? raw.order
+        : (raw as RawBuyerOrder);
+    return normalizeBuyerOrder(orderPayload);
   },
 
   getBuyerImpactReceipt(token: string, code: string): Promise<ImpactReceipt> {
@@ -1302,8 +1341,11 @@ export const publicApi = {
     );
   },
 
-  getBuyerDisputes(token: string): Promise<BuyerDispute[]> {
-    return buyerRequest<BuyerDispute[]>("/disputes", token);
+  async getBuyerDisputes(token: string): Promise<BuyerDispute[]> {
+    const res = await buyerRequest<
+      BuyerDispute[] | { data?: BuyerDispute[]; items?: BuyerDispute[] }
+    >("/disputes", token);
+    return Array.isArray(res) ? res : res.data || res.items || [];
   },
 
   replyBuyerDispute(
@@ -1428,6 +1470,68 @@ export const publicApi = {
   getProgramDonationStatus(uuid: string): Promise<ProgramDonationResult> {
     return request<ProgramDonationResult>(
       `/programs/donations/${encodeURIComponent(uuid)}`
+    );
+  },
+
+  /** 4. Keamanan 2FA (TOTP Authenticator) */
+  getTwoFactorStatus(
+    token: string
+  ): Promise<{ enabled: boolean; enabled_at?: string | null; last_verified_at?: string | null }> {
+    return request<{ enabled: boolean; enabled_at?: string | null; last_verified_at?: string | null }>(
+      "/auth/2fa/status",
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      API_ROOT
+    );
+  },
+
+  setupTwoFactor(token: string): Promise<{
+    secret: string;
+    otpauth_uri: string;
+    recovery_codes: string[];
+  }> {
+    return request<{
+      secret: string;
+      otpauth_uri: string;
+      recovery_codes: string[];
+    }>(
+      "/auth/2fa/setup",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      API_ROOT
+    );
+  },
+
+  confirmTwoFactor(
+    token: string,
+    code: string
+  ): Promise<{ enabled: boolean; enabled_at?: string | null }> {
+    return request<{ enabled: boolean; enabled_at?: string | null }>(
+      "/auth/2fa/confirm",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ code }),
+      },
+      API_ROOT
+    );
+  },
+
+  disableTwoFactor(
+    token: string,
+    code: string
+  ): Promise<{ enabled: boolean }> {
+    return request<{ enabled: boolean }>(
+      "/auth/2fa/disable",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ code }),
+      },
+      API_ROOT
     );
   },
 };

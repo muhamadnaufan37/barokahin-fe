@@ -28,6 +28,8 @@ import {
   formatRupiah,
 } from "../utils/format";
 
+const LEGACY_PURCHASE_REQUEST_ENABLED = false;
+
 type PurchaseFieldErrors = Partial<
   Record<"nama_pembeli" | "kontak_pembeli" | "jumlah" | "catatan", string>
 >;
@@ -205,6 +207,7 @@ export const ItemDetailPage: React.FC = () => {
     return Object.keys(nextErrors).length === 0;
   };
 
+  // Backend has no /purchase-requests route; purchases go through cart + checkout.
   const handlePurchaseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!item) return;
@@ -375,7 +378,7 @@ export const ItemDetailPage: React.FC = () => {
                   alt={activeMedia.alt || item.judul}
                   width={800}
                   height={600}
-                  fetchPriority="high"
+                  {...({ fetchpriority: "high" } as Record<string, string>)}
                   className="h-full w-full object-cover"
                 />
               )
@@ -781,7 +784,7 @@ export const ItemDetailPage: React.FC = () => {
 
               <TrustPaymentBanner settings={settings} />
             </div>
-          ) : canOrder ? (
+          ) : canOrder && LEGACY_PURCHASE_REQUEST_ENABLED ? (
             <details className="rounded-kartu border border-garis bg-putih p-5">
               <summary className="cursor-pointer list-none text-sm font-bold text-nila">
                 Atau kirim permintaan beli langsung (tanpa akun) ▾

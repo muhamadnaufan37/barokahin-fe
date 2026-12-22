@@ -71,8 +71,20 @@ export const BuyerAccountPage: React.FC = () => {
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [qrInput, setQrInput] = useState("");
   const [activeSection, setActiveSection] = useState<
-    "checklist" | "profile" | "email" | "addresses" | "qr"
+    "checklist" | "profile" | "email" | "addresses" | "twofactor" | "qr"
   >("checklist");
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  const [twoFactorSetup, setTwoFactorSetup] = useState<{
+    secret: string;
+    otpauth_uri: string;
+    recovery_codes: string[];
+  } | null>(null);
+  const [twoFactorCode, setTwoFactorCode] = useState("");
+  const [twoFactorBusy, setTwoFactorBusy] = useState(false);
+  const [qrScanning, setQrScanning] = useState(false);
+  const [qrScanError, setQrScanError] = useState<string | null>(null);
+  const qrVideoRef = React.useRef<HTMLVideoElement | null>(null);
+  const qrStreamRef = React.useRef<MediaStream | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [addressWarnings, setAddressWarnings] = useState<string[]>([]);
   const [addressWarningCodes, setAddressWarningCodes] = useState<string[]>([]);
@@ -84,10 +96,14 @@ export const BuyerAccountPage: React.FC = () => {
     if (!token) return;
     setLoading(true);
     setError(null);
-    const [profileResult, addressResult] = await Promise.allSettled([
+    const [profileResult, addressResult, twoFactorResult] = await Promise.allSettled([
       publicApi.getBuyerProfileCompleteness(token, "kirim"),
       publicApi.getBuyerAddresses(token),
+      publicApi.getTwoFactorStatus(token),
     ]);
+    if (twoFactorResult.status === "fulfilled") {
+      setTwoFactorEnabled(Boolean(twoFactorResult.value.enabled));
+    }
     if (profileResult.status === "fulfilled") {
       const comp = profileResult.value;
       setCompleteness(comp);
@@ -288,11 +304,25 @@ export const BuyerAccountPage: React.FC = () => {
         setCompleteness(res.profile_completeness);
         setProfileCompleteness(res.profile_completeness);
       }
-      setNotice("Tautan verifikasi dikirim. Buka email untuk menyelesaikan verifikasi.");
+      const verifiedNow =
+        !res.profile_completeness?.missing?.includes("EMAIL_UNVERIFIED");
+      if (verifiedNow) {
+        setBuyerUser({
+          ...buyerUser,
+          email: email.trim() || buyerUser?.email,
+        });
+      }
+      setNotice(
+        verifiedNow
+          ? "Email berhasil diverifikasi."
+          : "Tautan verifikasi dikirim. Buka email untuk menyelesaikan verifikasi."
+      );
       showToast({
-        severity: "info",
-        summary: "Tautan verifikasi dikirim",
-        detail: "Periksa kotak masuk email Anda untuk menyelesaikan verifikasi.",
+        severity: verifiedNow ? "success" : "info",
+        summary: verifiedNow ? "Email terverifikasi" : "Tautan verifikasi dikirim",
+        detail: verifiedNow
+          ? "Alamat email akun Anda sudah aktif dan siap digunakan untuk transaksi."
+          : "Periksa kotak masuk email Anda untuk menyelesaikan verifikasi.",
       });
     } catch (cause) {
       setError(
@@ -555,21 +585,223 @@ export const BuyerAccountPage: React.FC = () => {
     },
   ];
 
+  const stopQrCamera = () => {
+    if (qrStreamRef.current) {
+      qrStreamRef.current.getTracks().forEach((t) => t.stop());
+      qrStreamRef.current = null;
+    }
+    setQrScanning(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (qrStreamRef.current) {
+        qrStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
+
+  const approveQrToken = async (rawQr: string) => {
+    if (!token || !rawQr.trim()) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await publicApi.approveQrLogin(token, rawQr.trim());
+      setQrInput("");
+      stopQrCamera();
+      setNotice("Login perangkat lain berhasil disetujui.");
+      showToast({
+        severity: "success",
+        summary: "Login QR disetujui",
+        detail: "Perangkat lain kini sudah masuk ke akun Anda.",
+      });
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Gagal menyetujui QR login."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const startQrCamera = async () => {
+    setQrScanError(null);
+    const BarcodeDetectorCtor = (
+      window as unknown as {
+        BarcodeDetector?: new (opts: { formats: string[] }) => {
+          detect: (src: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+        };
+      }
+    ).BarcodeDetector;
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setQrScanError(
+        "Kamera tidak didukung di browser ini. Gunakan unggah gambar QR atau tempel token manual."
+      );
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+      });
+      qrStreamRef.current = stream;
+      setQrScanning(true);
+      requestAnimationFrame(() => {
+        if (qrVideoRef.current) {
+          qrVideoRef.current.srcObject = stream;
+          void qrVideoRef.current.play();
+        }
+      });
+
+      if (!BarcodeDetectorCtor) {
+        setQrScanError(
+          "Pemindaian QR otomatis belum didukung browser ini. Gunakan unggah gambar QR atau tempel token manual."
+        );
+        return;
+      }
+
+      const detector = new BarcodeDetectorCtor({ formats: ["qr_code"] });
+      const tick = async () => {
+        if (!qrStreamRef.current || !qrVideoRef.current) return;
+        try {
+          if (qrVideoRef.current.readyState >= 2) {
+            const codes = await detector.detect(qrVideoRef.current);
+            const raw = codes.find((c) => c.rawValue)?.rawValue;
+            if (raw) {
+              setQrInput(raw);
+              await approveQrToken(raw);
+              return;
+            }
+          }
+        } catch {
+          // Abaikan frame error
+        }
+        if (qrStreamRef.current) {
+          setTimeout(() => void tick(), 350);
+        }
+      };
+      setTimeout(() => void tick(), 400);
+    } catch {
+      setQrScanError(
+        "Izin kamera ditolak atau kamera tidak tersedia. Gunakan unggah gambar QR atau tempel token manual."
+      );
+      stopQrCamera();
+    }
+  };
+
+  const handleQrImageFile = async (file: File | undefined) => {
+    if (!file) return;
+    setQrScanError(null);
+    const BarcodeDetectorCtor = (
+      window as unknown as {
+        BarcodeDetector?: new (opts: { formats: string[] }) => {
+          detect: (src: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+        };
+      }
+    ).BarcodeDetector;
+    if (!BarcodeDetectorCtor) {
+      setQrScanError(
+        "Browser tidak mendukung pembacaan QR dari gambar. Tempel token QR secara manual di bawah."
+      );
+      return;
+    }
+    try {
+      const bitmap = await createImageBitmap(file);
+      const detector = new BarcodeDetectorCtor({ formats: ["qr_code"] });
+      const codes = await detector.detect(bitmap);
+      const raw = codes.find((c) => c.rawValue)?.rawValue;
+      if (raw) {
+        setQrInput(raw);
+        await approveQrToken(raw);
+      } else {
+        setQrScanError("QR Code tidak terdeteksi pada gambar tersebut.");
+      }
+    } catch {
+      setQrScanError("Gagal membaca gambar QR Code.");
+    }
+  };
+
   const openSection = (
-    section: "checklist" | "profile" | "email" | "addresses" | "qr"
+    section: "checklist" | "profile" | "email" | "addresses" | "twofactor" | "qr"
   ) => {
     setActiveSection(section);
     setMobileDetailOpen(true);
   };
 
+  const handleStartTwoFactorSetup = async () => {
+    if (!token) return;
+    setTwoFactorBusy(true);
+    setError(null);
+    try {
+      const data = await publicApi.setupTwoFactor(token);
+      setTwoFactorSetup(data);
+      setTwoFactorCode("");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Gagal menyiapkan 2FA."
+      );
+    } finally {
+      setTwoFactorBusy(false);
+    }
+  };
+
+  const handleConfirmTwoFactor = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token || !twoFactorCode.trim()) return;
+    setTwoFactorBusy(true);
+    setError(null);
+    try {
+      const res = await publicApi.confirmTwoFactor(token, twoFactorCode.trim());
+      setTwoFactorEnabled(Boolean(res.enabled));
+      setTwoFactorSetup(null);
+      setTwoFactorCode("");
+      showToast({
+        severity: "success",
+        summary: "2FA Diaktifkan",
+        detail: "Autentikasi dua faktor (TOTP) kini melindungi akun Anda.",
+      });
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Kode 2FA tidak valid."
+      );
+    } finally {
+      setTwoFactorBusy(false);
+    }
+  };
+
+  const handleDisableTwoFactor = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token || !twoFactorCode.trim()) return;
+    setTwoFactorBusy(true);
+    setError(null);
+    try {
+      await publicApi.disableTwoFactor(token, twoFactorCode.trim());
+      setTwoFactorEnabled(false);
+      setTwoFactorCode("");
+      showToast({
+        severity: "info",
+        summary: "2FA Dinonaktifkan",
+        detail: "Autentikasi dua faktor telah dinonaktifkan.",
+      });
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Kode 2FA tidak valid."
+      );
+    } finally {
+      setTwoFactorBusy(false);
+    }
+  };
+
   const sectionTitles: Record<
-    "checklist" | "profile" | "email" | "addresses" | "qr",
+    "checklist" | "profile" | "email" | "addresses" | "twofactor" | "qr",
     string
   > = {
     checklist: "Status kelengkapan akun",
     profile: "Data diri & wilayah",
     email: "Verifikasi email",
     addresses: "Alamat tersimpan",
+    twofactor: "Keamanan 2FA (Authenticator)",
     qr: "Masuk di perangkat lain (QR)",
   };
 
@@ -763,6 +995,28 @@ export const BuyerAccountPage: React.FC = () => {
                       </p>
                       <p className="text-xs text-muted">
                         {addresses.length} dari 5 alamat
+                      </p>
+                    </div>
+                  </div>
+                  <i className="pi pi-chevron-right text-xs text-muted" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openSection("twofactor")}
+                  className={`flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-kertas/70 ${activeSection === "twofactor"
+                    ? "lg:bg-nila-muda/45"
+                    : ""
+                    }`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <i className="pi pi-shield text-base text-muted" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-tinta">
+                        Keamanan 2FA
+                      </p>
+                      <p className="text-xs text-muted">
+                        {twoFactorEnabled ? "Aktif (Authenticator)" : "Belum aktif"}
                       </p>
                     </div>
                   </div>
@@ -1016,14 +1270,128 @@ export const BuyerAccountPage: React.FC = () => {
                 </div>
 
                 {profileBasicsComplete && !showProfileForm ? (
-                  <div className="space-y-2 rounded-kartu border border-garis bg-kertas/60 p-4 text-sm">
-                    <p className="font-semibold text-tinta">{displayName}</p>
-                    <p className="text-xs text-muted">
-                      {buyerUser?.phone || "Nomor HP terverifikasi"}
-                    </p>
-                    <p className="text-xs text-teh-tua">
-                      Nama lengkap, wilayah, dan Syarat Layanan sudah tersimpan.
-                    </p>
+                  <div className="space-y-4">
+                    <dl className="grid gap-3 rounded-kartu border border-garis bg-kertas/60 p-4 text-sm sm:grid-cols-2">
+                      <div>
+                        <dt className="text-xs font-medium text-muted">
+                          Nama Lengkap
+                        </dt>
+                        <dd className="mt-0.5 font-semibold text-tinta">
+                          {completeness?.user?.nama_lengkap || displayName}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted">
+                          Nomor HP
+                        </dt>
+                        <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 font-semibold text-tinta">
+                          <span>{completeness?.user?.phone || buyerUser?.phone || "-"}</span>
+                          <span
+                            className={`rounded-pil px-2 py-0.5 text-[10px] font-semibold ${phoneVerified
+                              ? "bg-teh-muda text-teh-tua"
+                              : "bg-kunyit-muda text-kunyit-tua"
+                              }`}
+                          >
+                            {phoneVerified ? "Terverifikasi" : "Belum verifikasi"}
+                          </span>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted">Email</dt>
+                        <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 font-semibold text-tinta">
+                          <span className="break-all">
+                            {completeness?.user?.email || buyerUser?.email || "-"}
+                          </span>
+                          <span
+                            className={`rounded-pil px-2 py-0.5 text-[10px] font-semibold ${emailVerified
+                              ? "bg-teh-muda text-teh-tua"
+                              : "bg-kunyit-muda text-kunyit-tua"
+                              }`}
+                          >
+                            {emailVerified ? "Terverifikasi" : "Belum verifikasi"}
+                          </span>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted">
+                          Wilayah Domisili
+                        </dt>
+                        <dd className="mt-0.5 font-semibold text-tinta">
+                          {completeness?.user?.region?.nama || "Tersimpan"}
+                          {(completeness?.user?.wilayah_code ||
+                            completeness?.user?.region?.kode_resmi) && (
+                            <span className="ml-1.5 text-xs font-normal text-muted">
+                              ({completeness?.user?.wilayah_code ||
+                                completeness?.user?.region?.kode_resmi})
+                            </span>
+                          )}
+                        </dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-xs font-medium text-muted">
+                          Alamat Pengiriman Utama
+                        </dt>
+                        <dd className="mt-0.5 text-xs leading-relaxed text-tinta">
+                          {(() => {
+                            const primaryAddr =
+                              addresses.find((a) => a.utama || a.is_default) ||
+                              addresses[0];
+                            if (!primaryAddr) {
+                              return (
+                                <span className="text-muted">
+                                  Belum ada alamat tersimpan.
+                                </span>
+                              );
+                            }
+                            return (
+                              <>
+                                <strong className="font-semibold">
+                                  {primaryAddr.penerima}
+                                </strong>{" "}
+                                ({primaryAddr.kontak_penerima}) ·{" "}
+                                {primaryAddr.jalan}
+                                {primaryAddr.rt_rw
+                                  ? `, RT/RW ${primaryAddr.rt_rw}`
+                                  : ""}
+                                {primaryAddr.kode_pos
+                                  ? `, ${primaryAddr.kode_pos}`
+                                  : ""}
+                              </>
+                            );
+                          })()}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted">
+                          Persetujuan Layanan
+                        </dt>
+                        <dd className="mt-0.5 text-xs font-semibold text-teh-tua">
+                          {completeness?.user?.terms_accepted_at
+                            ? `Disetujui (${new Date(completeness.user.terms_accepted_at).toLocaleDateString("id-ID")})`
+                            : "Sudah disetujui"}
+                          {completeness?.user?.terms_version
+                            ? ` · v${completeness.user.terms_version}`
+                            : ""}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-muted">
+                          Status Kelengkapan Belanja
+                        </dt>
+                        <dd className="mt-0.5">
+                          <span
+                            className={`inline-flex items-center rounded-pil px-2.5 py-0.5 text-xs font-semibold ${completeness?.ready
+                              ? "bg-teh-muda text-teh-tua"
+                              : "bg-kunyit-muda text-kunyit-tua"
+                              }`}
+                          >
+                            {completeness?.ready
+                              ? "Siap Checkout"
+                              : "Perlu Dilengkapi"}
+                          </span>
+                        </dd>
+                      </div>
+                    </dl>
                   </div>
                 ) : (
                   <form className="grid gap-3.5" onSubmit={saveProfile}>
@@ -1087,6 +1455,140 @@ export const BuyerAccountPage: React.FC = () => {
               </section>
             )}
 
+            {activeSection === "twofactor" && (
+              <section className="form-card space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-bold text-tinta">
+                      {sectionTitles.twofactor}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted">
+                      Lindungi akun dengan kode 6 digit dari Google Authenticator
+                      atau aplikasi TOTP lainnya.
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-pil px-2.5 py-0.5 text-xs font-semibold ${twoFactorEnabled
+                      ? "bg-teh-muda text-teh-tua"
+                      : "bg-kunyit-muda text-kunyit-tua"
+                      }`}
+                  >
+                    {twoFactorEnabled ? "2FA Aktif" : "Belum Aktif"}
+                  </span>
+                </div>
+
+                {twoFactorEnabled ? (
+                  <form className="space-y-3 rounded-kartu border border-garis bg-kertas/60 p-4" onSubmit={handleDisableTwoFactor}>
+                    <p className="text-xs text-tinta">
+                      Autentikasi dua faktor sedang aktif. Masukkan kode 6 digit
+                      atau recovery code untuk menonaktifkan 2FA.
+                    </p>
+                    <label className="form-field">
+                      <span>Kode 2FA / Recovery Code</span>
+                      <InputText
+                        className="form-input max-w-xs"
+                        value={twoFactorCode}
+                        onChange={(e) => setTwoFactorCode(e.target.value)}
+                        placeholder="Contoh: 123456"
+                        required
+                      />
+                    </label>
+                    <Button
+                      type="submit"
+                      label={twoFactorBusy ? "Memproses…" : "Nonaktifkan 2FA"}
+                      severity="danger"
+                      outlined
+                      size="small"
+                      disabled={twoFactorBusy}
+                    />
+                  </form>
+                ) : twoFactorSetup ? (
+                  <form className="space-y-4 rounded-kartu border border-garis bg-kertas/60 p-4" onSubmit={handleConfirmTwoFactor}>
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                      <img
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(twoFactorSetup.otpauth_uri)}`}
+                        alt="QR Code Setup 2FA"
+                        width={160}
+                        height={160}
+                        className="h-40 w-40 shrink-0 rounded-kartu border border-garis bg-putih p-2"
+                      />
+                      <div className="min-w-0 space-y-2 text-xs">
+                        <p className="font-semibold text-tinta">
+                          1. Pindai QR di Google Authenticator / Authy
+                        </p>
+                        <p className="text-muted">
+                          Atau masukkan secret key manual:{" "}
+                          <code className="rounded bg-putih px-1.5 py-0.5 font-mono font-bold text-nila">
+                            {twoFactorSetup.secret}
+                          </code>
+                        </p>
+                        {twoFactorSetup.recovery_codes?.length > 0 && (
+                          <div>
+                            <p className="font-semibold text-tinta">
+                              Simpan Recovery Codes:
+                            </p>
+                            <div className="mt-1 flex flex-wrap gap-1.5">
+                              {twoFactorSetup.recovery_codes.map((rc) => (
+                                <code
+                                  key={rc}
+                                  className="rounded border border-garis bg-putih px-2 py-0.5 font-mono text-[11px]"
+                                >
+                                  {rc}
+                                </code>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <label className="form-field">
+                      <span>2. Masukkan Kode 6 Digit dari Aplikasi</span>
+                      <InputText
+                        className="form-input max-w-xs"
+                        value={twoFactorCode}
+                        onChange={(e) =>
+                          setTwoFactorCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                        }
+                        placeholder="123456"
+                        required
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="submit"
+                        label={twoFactorBusy ? "Mengaktifkan…" : "Konfirmasi & Aktifkan 2FA"}
+                        icon="pi pi-check"
+                        size="small"
+                        disabled={twoFactorBusy}
+                      />
+                      <Button
+                        type="button"
+                        label="Batal"
+                        outlined
+                        size="small"
+                        onClick={() => setTwoFactorSetup(null)}
+                      />
+                    </div>
+                  </form>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-xs leading-relaxed text-muted">
+                      Aktifkan verifikasi 2 langkah untuk keamanan ekstra saat
+                      mengelola alamat, transaksi, dan akun Anda.
+                    </p>
+                    <Button
+                      type="button"
+                      label={twoFactorBusy ? "Menyiapkan…" : "Aktifkan 2FA Sekarang"}
+                      icon="pi pi-shield"
+                      size="small"
+                      disabled={twoFactorBusy}
+                      onClick={() => void handleStartTwoFactorSetup()}
+                    />
+                  </div>
+                )}
+              </section>
+            )}
+
             {activeSection === "qr" && (
               <section className="form-card space-y-4">
                 <div>
@@ -1094,44 +1596,77 @@ export const BuyerAccountPage: React.FC = () => {
                     {sectionTitles.qr}
                   </h2>
                   <p className="mt-1 text-xs text-muted">
-                    Tempel token atau payload QR (<code>barokahinn://qr-login/...</code>)
-                    dari layar desktop untuk menyetujui login.
+                    Pindai QR Code dari layar desktop menggunakan kamera, unggah
+                    foto QR, atau tempel token QR secara manual.
                   </p>
                 </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {!qrScanning ? (
+                    <Button
+                      type="button"
+                      label="Scan QR dengan Kamera"
+                      icon="pi pi-camera"
+                      size="small"
+                      onClick={() => void startQrCamera()}
+                    />
+                  ) : (
+                    <Button
+                      type="button"
+                      label="Tutup Kamera"
+                      icon="pi pi-times"
+                      severity="secondary"
+                      outlined
+                      size="small"
+                      onClick={stopQrCamera}
+                    />
+                  )}
+                  <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-kontrol border border-garis bg-putih px-3 py-1.5 text-xs font-semibold text-tinta hover:border-nila hover:text-nila">
+                    <i className="pi pi-image text-xs" aria-hidden="true" />
+                    <span>Pilih Gambar QR</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleQrImageFile(e.target.files?.[0]);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {qrScanError && (
+                  <Message severity="warn" text={qrScanError} className="w-full justify-start" />
+                )}
+
+                {qrScanning && (
+                  <div className="overflow-hidden rounded-kartu border border-garis bg-black">
+                    <video
+                      ref={qrVideoRef}
+                      muted
+                      playsInline
+                      className="mx-auto max-h-64 w-full object-cover"
+                    />
+                  </div>
+                )}
+
                 <form
-                  className="flex flex-col gap-3"
-                  onSubmit={async (e) => {
+                  className="flex flex-col gap-3 border-t border-garis pt-3"
+                  onSubmit={(e) => {
                     e.preventDefault();
-                    if (!qrInput.trim()) return;
-                    setSaving(true);
-                    setError(null);
-                    setNotice(null);
-                    try {
-                      await publicApi.approveQrLogin(token, qrInput.trim());
-                      setQrInput("");
-                      setNotice("Login perangkat lain berhasil disetujui.");
-                      showToast({
-                        severity: "success",
-                        summary: "Login QR disetujui",
-                        detail: "Perangkat lain kini sudah masuk ke akun Anda.",
-                      });
-                    } catch (cause) {
-                      setError(
-                        cause instanceof Error
-                          ? cause.message
-                          : "Gagal menyetujui QR login."
-                      );
-                    } finally {
-                      setSaving(false);
-                    }
+                    void approveQrToken(qrInput);
                   }}
                 >
-                  <InputText
-                    value={qrInput}
-                    onChange={(e) => setQrInput(e.target.value)}
-                    placeholder="barokahinn://qr-login/..."
-                    className="w-full"
-                  />
+                  <label className="form-field">
+                    <span>Atau tempel token / payload QR manual</span>
+                    <InputText
+                      value={qrInput}
+                      onChange={(e) => setQrInput(e.target.value)}
+                      placeholder="barokahinn://qr-login/..."
+                      className="w-full"
+                    />
+                  </label>
                   <div>
                     <Button
                       type="submit"

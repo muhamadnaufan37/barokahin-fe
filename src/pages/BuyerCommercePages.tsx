@@ -1,4 +1,5 @@
 import React, { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Link,
   Navigate,
@@ -43,7 +44,7 @@ import { payWithMidtrans, pollOrderUntilPaid } from "../utils/midtrans";
 function shouldLoadImpactReceipt(status: string): boolean {
   const normalized = status.toLowerCase();
   return ["dibayar", "dikirim", "diterima", "selesai"].some((value) =>
-    normalized.includes(value)
+    normalized.includes(value),
   );
 }
 
@@ -77,7 +78,7 @@ function getLocalOrderReview(
 
 function saveLocalOrderReview(
   keys: Array<string | undefined | null>,
-  entry: SavedReviewEntry
+  entry: SavedReviewEntry,
 ): void {
   try {
     const map = readReviewedOrders();
@@ -92,7 +93,7 @@ function saveLocalOrderReview(
 
 function extractOrderReview(
   order: BuyerOrder | CheckoutOrder | null | undefined,
-  code?: string
+  code?: string,
 ): SavedReviewEntry | null {
   if (order && "review" in order && order.review) {
     return {
@@ -120,7 +121,10 @@ export const CartPage: React.FC = () => {
   const groups = useMemo(() => {
     const grouped = new Map<string, typeof cart>();
     cart.forEach((item) => {
-      grouped.set(item.toko_nama, [...(grouped.get(item.toko_nama) || []), item]);
+      grouped.set(item.toko_nama, [
+        ...(grouped.get(item.toko_nama) || []),
+        item,
+      ]);
     });
     return [...grouped.entries()];
   }, [cart]);
@@ -154,8 +158,8 @@ export const CartPage: React.FC = () => {
       </header>
 
       <p className="rounded-kartu border border-kunyit bg-kunyit-muda p-4 text-sm text-kunyit-tua">
-        Barang belum ditahan. Stok diperiksa lagi saat checkout dan hold
-        dimulai setelah konfirmasi pesanan.
+        Barang belum ditahan. Stok diperiksa lagi saat checkout dan hold dimulai
+        setelah konfirmasi pesanan.
       </p>
 
       <div className="space-y-4">
@@ -164,9 +168,15 @@ export const CartPage: React.FC = () => {
             <h2 className="text-sm font-bold text-tinta">{store}</h2>
             <ul className="mt-3 divide-y divide-garis">
               {items.map((item) => (
-                <li className="flex items-center justify-between gap-4 py-4" key={item.uuid}>
+                <li
+                  className="flex items-center justify-between gap-4 py-4"
+                  key={item.uuid}
+                >
                   <div className="min-w-0">
-                    <Link className="font-semibold text-tinta hover:underline" to={`/barang/${item.slug}`}>
+                    <Link
+                      className="font-semibold text-tinta hover:underline"
+                      to={`/barang/${item.slug}`}
+                    >
                       {item.judul}
                     </Link>
                     <p className="mt-1 text-sm text-muted">
@@ -238,7 +248,7 @@ export const CheckoutPage: React.FC = () => {
   const navigate = useNavigate();
   const hasPickupOnlyItem = cart.some((item) => item.pickup_only);
   const [handover, setHandover] = useState<"ambil" | "kirim">(
-    hasPickupOnlyItem ? "ambil" : "kirim"
+    hasPickupOnlyItem ? "ambil" : "kirim",
   );
   const [addresses, setAddresses] = useState<
     Awaited<ReturnType<typeof publicApi.getBuyerAddresses>>
@@ -265,12 +275,12 @@ export const CheckoutPage: React.FC = () => {
   useEffect(() => {
     document.title = "Periksa pesanan · Barokahinn";
     publicApi
-      .getPublicVouchers()
+      .getPublicVouchers(token)
       .then((list) => setPublicVouchers(list))
       .catch(() => {
         // Voucher publik opsional
       });
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     if (hasPickupOnlyItem && handover !== "ambil") {
@@ -300,12 +310,14 @@ export const CheckoutPage: React.FC = () => {
         if (handover === "kirim") {
           setAddresses(savedAddresses);
           setAddressUuid((current) =>
-            current && savedAddresses.some((address) => address.uuid === current)
+            current &&
+            savedAddresses.some((address) => address.uuid === current)
               ? current
-              : savedAddresses.find((address) => address.utama || address.is_default)
-                ?.uuid ||
-              savedAddresses[0]?.uuid ||
-              ""
+              : savedAddresses.find(
+                  (address) => address.utama || address.is_default,
+                )?.uuid ||
+                savedAddresses[0]?.uuid ||
+                "",
           );
         }
       })
@@ -320,7 +332,11 @@ export const CheckoutPage: React.FC = () => {
             });
             return;
           }
-          setError(cause instanceof Error ? cause.message : "Checkout belum bisa dimuat.");
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Checkout belum bisa dimuat.",
+          );
         }
       })
       .finally(() => {
@@ -336,22 +352,22 @@ export const CheckoutPage: React.FC = () => {
 
   const roundingAmount = baseQuote
     ? (1000 -
-      ((baseQuote.quote.subtotal_idr +
-        baseQuote.quote.ongkir_idr +
-        baseQuote.quote.packing_fee_idr) %
-        1000)) %
-    1000
+        ((baseQuote.quote.subtotal_idr +
+          baseQuote.quote.ongkir_idr +
+          baseQuote.quote.packing_fee_idr) %
+          1000)) %
+      1000
     : 0;
   const missingProfile = !!completeness && !completeness.ready;
   const selectedAddress = addresses.find(
-    (address) => address.uuid === addressUuid
+    (address) => address.uuid === addressUuid,
   );
   const selectedAddressWarningCodes =
     addressWarningReviews[addressUuid]?.warnings ||
     selectedAddress?.warnings ||
     [];
   const selectedAddressWarnings = getAddressWarningMessages(
-    selectedAddressWarningCodes
+    selectedAddressWarningCodes,
   );
   const selectedAddressWarningsConfirmed =
     addressWarningReviews[addressUuid]?.confirmed || addressWarningsConfirmed;
@@ -362,10 +378,7 @@ export const CheckoutPage: React.FC = () => {
       setError("Pilih alamat pengiriman atau tambahkan alamat di akun.");
       return;
     }
-    if (
-      selectedAddressWarnings.length &&
-      !selectedAddressWarningsConfirmed
-    ) {
+    if (selectedAddressWarnings.length && !selectedAddressWarningsConfirmed) {
       setError("Periksa dan konfirmasi catatan alamat sebelum melanjutkan.");
       return;
     }
@@ -394,7 +407,7 @@ export const CheckoutPage: React.FC = () => {
           .map((issue) =>
             typeof issue === "string"
               ? issue
-              : issue.message || issue.reason || "Barang tidak tersedia."
+              : issue.message || issue.reason || "Barang tidak tersedia.",
           )
           .join(" ");
         setError(issueText);
@@ -409,10 +422,14 @@ export const CheckoutPage: React.FC = () => {
     } catch (cause) {
       if (cause instanceof ApiClientError && cause.status === 409) {
         setError(
-          `${cause.message} Keranjang belum ditahan; periksa ketersediaan barang lalu coba lagi.`
+          `${cause.message} Keranjang belum ditahan; periksa ketersediaan barang lalu coba lagi.`,
         );
       } else {
-        setError(cause instanceof Error ? cause.message : "Pesanan belum bisa diperiksa.");
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Pesanan belum bisa diperiksa.",
+        );
       }
     } finally {
       setBusy(false);
@@ -423,11 +440,11 @@ export const CheckoutPage: React.FC = () => {
     if (!baseQuote) return;
     const amount = enabled
       ? (1000 -
-        ((baseQuote.quote.subtotal_idr +
-          baseQuote.quote.ongkir_idr +
-          baseQuote.quote.packing_fee_idr) %
-          1000)) %
-      1000
+          ((baseQuote.quote.subtotal_idr +
+            baseQuote.quote.ongkir_idr +
+            baseQuote.quote.packing_fee_idr) %
+            1000)) %
+        1000
       : 0;
     setRounding(enabled);
     confirmKey.current = null;
@@ -445,7 +462,9 @@ export const CheckoutPage: React.FC = () => {
       });
       setQuote(result);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Total gagal diperbarui.");
+      setError(
+        cause instanceof Error ? cause.message : "Total gagal diperbarui.",
+      );
     } finally {
       setBusy(false);
     }
@@ -475,7 +494,7 @@ export const CheckoutPage: React.FC = () => {
       setAppliedVoucher(preview.voucher_code || trimmed);
       setVoucherMessage(
         preview.message ||
-        `Voucher ${preview.voucher_code || trimmed} diterapkan (-${formatRupiah(disc)}).`
+          `Voucher ${preview.voucher_code || trimmed} diterapkan (-${formatRupiah(disc)}).`,
       );
       if (quote) {
         const refreshed = await publicApi.validateBuyerCheckout(token, {
@@ -491,7 +510,9 @@ export const CheckoutPage: React.FC = () => {
     } catch (cause) {
       setAppliedVoucher(null);
       setError(
-        cause instanceof Error ? cause.message : "Voucher tidak dapat digunakan."
+        cause instanceof Error
+          ? cause.message
+          : "Voucher tidak dapat digunakan.",
       );
     } finally {
       setBusy(false);
@@ -514,7 +535,7 @@ export const CheckoutPage: React.FC = () => {
           rounding_donation_idr: rounding ? roundingAmount : 0,
           data_confirmed: true,
         },
-        confirmKey.current
+        confirmKey.current,
       );
       const code = order.kode || order.kode_pesanan || order.uuid;
       recordOrder(code);
@@ -530,24 +551,28 @@ export const CheckoutPage: React.FC = () => {
           setCompleteness({ ready: false, missing });
         }
         setError(
-          `${cause.message} Perbarui data akun, lalu periksa kembali pesananmu.`
+          `${cause.message} Perbarui data akun, lalu periksa kembali pesananmu.`,
         );
       } else if (
         cause instanceof ApiClientError &&
         cause.code === "ORDER_UNDER_REVIEW"
       ) {
         setError(
-          `${cause.message} Jangan mengirim ulang checkout; periksa status beberapa saat lagi.`
+          `${cause.message} Jangan mengirim ulang checkout; periksa status beberapa saat lagi.`,
         );
       } else if (
         cause instanceof ApiClientError &&
         (cause.code === "ITEM_UNAVAILABLE" || cause.status === 409)
       ) {
         setError(
-          `${cause.message} Barang mungkin sudah ditahan atau terjual; kembali ke keranjang untuk meninjau ulang.`
+          `${cause.message} Barang mungkin sudah ditahan atau terjual; kembali ke keranjang untuk meninjau ulang.`,
         );
       } else {
-        setError(cause instanceof Error ? cause.message : "Pesanan belum berhasil dikonfirmasi.");
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Pesanan belum berhasil dikonfirmasi.",
+        );
       }
     } finally {
       setBusy(false);
@@ -564,7 +589,11 @@ export const CheckoutPage: React.FC = () => {
       </header>
 
       {error && (
-        <Message severity="error" text={error} className="w-full justify-start" />
+        <Message
+          severity="error"
+          text={error}
+          className="w-full justify-start"
+        />
       )}
       <section className="form-card space-y-3">
         <label className="form-field">
@@ -597,7 +626,11 @@ export const CheckoutPage: React.FC = () => {
       </section>
 
       {loading ? (
-        <div className="space-y-4" role="status" aria-label="Memeriksa profil dan alamat">
+        <div
+          className="space-y-4"
+          role="status"
+          aria-label="Memeriksa profil dan alamat"
+        >
           <Skeleton height="9rem" borderRadius="12px" />
           <Skeleton height="12rem" borderRadius="12px" />
         </div>
@@ -629,11 +662,12 @@ export const CheckoutPage: React.FC = () => {
                   className="form-input"
                   value={addressUuid}
                   options={addresses.map((address) => ({
-                    label: `${address.penerima} - ${address.jalan || address.jalan_nomor_enc || ""}, ${address.region_nama ||
+                    label: `${address.penerima} - ${address.jalan || address.jalan_nomor_enc || ""}, ${
+                      address.region_nama ||
                       address.village_code ||
                       address.region_id ||
                       "Wilayah tersimpan"
-                      }`,
+                    }`,
                     value: address.uuid,
                   }))}
                   optionLabel="label"
@@ -649,7 +683,10 @@ export const CheckoutPage: React.FC = () => {
                   }}
                   required
                 />
-                <Link className="mt-1 inline-block text-sm text-nila underline" to="/akun">
+                <Link
+                  className="mt-1 inline-block text-sm text-nila underline"
+                  to="/akun"
+                >
                   Kelola alamat
                 </Link>
                 {selectedAddressWarnings.length > 0 && (
@@ -672,7 +709,7 @@ export const CheckoutPage: React.FC = () => {
                           setAddressWarningReview(
                             addressUuid,
                             selectedAddressWarningCodes,
-                            confirmed
+                            confirmed,
                           );
                         }}
                       />
@@ -705,7 +742,10 @@ export const CheckoutPage: React.FC = () => {
             <h2 className="text-lg font-bold text-tinta">Ringkasan barang</h2>
             <ul className="mt-3 divide-y divide-garis">
               {cart.map((item) => (
-                <li className="flex justify-between gap-3 py-3 text-sm" key={item.uuid}>
+                <li
+                  className="flex justify-between gap-3 py-3 text-sm"
+                  key={item.uuid}
+                >
                   <span>{item.judul}</span>
                   <strong>{formatRupiah(item.harga_rupiah)}</strong>
                 </li>
@@ -759,37 +799,68 @@ export const CheckoutPage: React.FC = () => {
                   {publicVouchers.map((voucher) => {
                     const cartSubtotal = cart.reduce(
                       (sum, item) => sum + item.harga_rupiah,
-                      0
+                      0,
                     );
                     const minSpend = voucher.min_subtotal_idr || 0;
-                    const eligible = cartSubtotal >= minSpend;
-                    const vType = voucher.tipe || voucher.discount_type || "fixed";
+                    const quotaRemaining =
+                      typeof voucher.quota_total === "number" &&
+                      typeof voucher.quota_used === "number"
+                        ? Math.max(0, voucher.quota_total - voucher.quota_used)
+                        : null;
+                    const nowMs = Date.now();
+                    const notStarted =
+                      Boolean(voucher.starts_at) &&
+                      new Date(voucher.starts_at as string).getTime() > nowMs;
+                    const expired =
+                      Boolean(voucher.ends_at || voucher.valid_until) &&
+                      new Date(
+                        (voucher.ends_at || voucher.valid_until) as string
+                      ).getTime() < nowMs;
+                    const backendBlocked = voucher.can_use === false;
+                    const quotaEmpty =
+                      quotaRemaining !== null && quotaRemaining <= 0;
+                    const minNotMet = cartSubtotal < minSpend;
+                    const eligible =
+                      !backendBlocked &&
+                      !quotaEmpty &&
+                      !notStarted &&
+                      !expired &&
+                      !minNotMet;
+                    const disabledLabel = backendBlocked
+                      ? "Sudah dipakai"
+                      : quotaEmpty
+                        ? "Kuota habis"
+                        : expired
+                          ? "Kedaluwarsa"
+                          : notStarted
+                            ? "Belum mulai"
+                            : "Belum memenuhi";
+                    const vType =
+                      voucher.tipe || voucher.discount_type || "fixed";
                     const vValue = voucher.nilai ?? voucher.discount_value ?? 0;
                     const benefitLabel =
                       vType === "percent"
-                        ? `Diskon ${vValue}%${voucher.max_discount_idr
-                          ? ` (maks. ${formatRupiah(voucher.max_discount_idr)})`
-                          : ""
-                        }`
-                        : vType === "free_shipping"
-                          ? `Potongan ongkir${voucher.max_discount_idr
-                            ? ` s/d ${formatRupiah(voucher.max_discount_idr)}`
-                            : ""
+                        ? `Diskon ${vValue}%${
+                            voucher.max_discount_idr
+                              ? ` (maks. ${formatRupiah(voucher.max_discount_idr)})`
+                              : ""
                           }`
+                        : vType === "free_shipping"
+                          ? `Potongan ongkir${
+                              voucher.max_discount_idr
+                                ? ` s/d ${formatRupiah(voucher.max_discount_idr)}`
+                                : ""
+                            }`
                           : `Potongan ${formatRupiah(vValue)}`;
-                    const quotaRemaining =
-                      typeof voucher.quota_total === "number" &&
-                        typeof voucher.quota_used === "number"
-                        ? Math.max(0, voucher.quota_total - voucher.quota_used)
-                        : null;
 
                     return (
                       <div
                         key={voucher.uuid || voucher.code}
-                        className={`rounded-kartu border p-3.5 ${eligible
-                          ? "border-teh bg-teh-muda/35"
-                          : "border-garis bg-kertas opacity-85"
-                          }`}
+                        className={`rounded-kartu border p-3.5 ${
+                          eligible
+                            ? "border-teh bg-teh-muda/35"
+                            : "border-garis bg-kertas opacity-85"
+                        }`}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="space-y-1">
@@ -809,6 +880,11 @@ export const CheckoutPage: React.FC = () => {
                                 {voucher.deskripsi}
                               </p>
                             )}
+                            {voucher.ineligible_reason && (
+                              <p className="text-[11px] font-semibold text-bahaya">
+                                {voucher.ineligible_reason}
+                              </p>
+                            )}
                             <p className="text-[11px] text-muted">
                               {minSpend > 0
                                 ? `Min. belanja ${formatRupiah(minSpend)}`
@@ -818,13 +894,13 @@ export const CheckoutPage: React.FC = () => {
                                 : ""}
                               {(voucher.ends_at || voucher.valid_until) &&
                                 ` · Berlaku s/d ${formatDateId(
-                                  voucher.ends_at || voucher.valid_until
+                                  voucher.ends_at || voucher.valid_until,
                                 )}`}
                             </p>
                           </div>
                           <Button
                             type="button"
-                            label={eligible ? "Pakai" : "Belum memenuhi"}
+                            label={eligible ? "Pakai" : disabledLabel}
                             size="small"
                             disabled={!eligible || busy}
                             onClick={() => {
@@ -842,9 +918,18 @@ export const CheckoutPage: React.FC = () => {
 
             {quote && (
               <div className="mt-3 space-y-2 border-t border-garis pt-4 text-sm">
-                <p className="flex justify-between"><span>Subtotal</span><strong>{formatRupiah(quote.quote.subtotal_idr)}</strong></p>
-                <p className="flex justify-between"><span>Ongkir</span><strong>{formatRupiah(quote.quote.ongkir_idr)}</strong></p>
-                <p className="flex justify-between"><span>Biaya kemas</span><strong>{formatRupiah(quote.quote.packing_fee_idr)}</strong></p>
+                <p className="flex justify-between">
+                  <span>Subtotal</span>
+                  <strong>{formatRupiah(quote.quote.subtotal_idr)}</strong>
+                </p>
+                <p className="flex justify-between">
+                  <span>Ongkir</span>
+                  <strong>{formatRupiah(quote.quote.ongkir_idr)}</strong>
+                </p>
+                <p className="flex justify-between">
+                  <span>Biaya kemas</span>
+                  <strong>{formatRupiah(quote.quote.packing_fee_idr)}</strong>
+                </p>
                 {typeof quote.quote.voucher_discount_idr === "number" &&
                   quote.quote.voucher_discount_idr > 0 && (
                     <p className="flex justify-between text-teh-tua">
@@ -887,7 +972,10 @@ export const CheckoutPage: React.FC = () => {
                   checked={confirmed}
                   onChange={(event) => setConfirmed(!!event.checked)}
                 />
-                <label htmlFor="confirm-order-details">Data sudah benar. Saya setuju pesanan dikonfirmasi dan barang ditahan selama 30 menit.</label>
+                <label htmlFor="confirm-order-details">
+                  Data sudah benar. Saya setuju pesanan dikonfirmasi dan barang
+                  ditahan selama 30 menit.
+                </label>
               </div>
             )}
             <button
@@ -913,11 +1001,35 @@ export const OrdersPage: React.FC = () => {
   const { token } = useBuyer();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<BuyerOrder[]>([]);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
+  const [totalOrdersCount, setTotalOrdersCount] = useState<number>(0);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [page, setPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    publicApi
+      .getBuyerOrders(token, { per_page: 50, page: 1 })
+      .then((res) => {
+        if (!active) return;
+        const counts: Record<string, number> = {};
+        for (const o of res.orders) {
+          counts[o.status] = (counts[o.status] || 0) + 1;
+        }
+        setStatusCounts(counts);
+        setTotalOrdersCount(res.pagination.total || res.orders.length);
+      })
+      .catch(() => {
+        // Ringkasan jumlah status opsional
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   useEffect(() => {
     document.title = "Pesanan saya · Barokahinn";
@@ -950,7 +1062,7 @@ export const OrdersPage: React.FC = () => {
         setError(
           cause instanceof Error
             ? cause.message
-            : "Status pesanan belum bisa dimuat."
+            : "Status pesanan belum bisa dimuat.",
         );
       })
       .finally(() => {
@@ -991,6 +1103,9 @@ export const OrdersPage: React.FC = () => {
             { label: "Kedaluwarsa", value: "kedaluwarsa" },
           ].map((tab) => {
             const active = statusFilter === tab.value;
+            const count = tab.value
+              ? statusCounts[tab.value] ?? 0
+              : totalOrdersCount;
             return (
               <button
                 key={tab.value || "all"}
@@ -999,12 +1114,22 @@ export const OrdersPage: React.FC = () => {
                   setStatusFilter(tab.value);
                   setPage(1);
                 }}
-                className={`inline-flex min-h-[44px] items-center rounded-pil border px-3.5 py-2 text-xs font-semibold transition-colors ${active
-                  ? "border-nila bg-nila text-putih"
-                  : "border-garis bg-putih text-tinta hover:border-nila hover:text-nila"
-                  }`}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-pil border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                  active
+                    ? "border-nila bg-nila text-putih"
+                    : "border-garis bg-putih text-tinta hover:border-nila hover:text-nila"
+                }`}
               >
-                {tab.label}
+                <span>{tab.label}</span>
+                <span
+                  className={`tabular-nums rounded-pil px-1.5 py-0.5 text-[10px] font-bold ${
+                    active
+                      ? "bg-putih/20 text-putih"
+                      : "bg-kertas text-muted"
+                  }`}
+                >
+                  {count}
+                </span>
               </button>
             );
           })}
@@ -1018,7 +1143,11 @@ export const OrdersPage: React.FC = () => {
         </div>
       )}
       {error && (
-        <Message severity="error" text={error} className="w-full justify-start" />
+        <Message
+          severity="error"
+          text={error}
+          className="w-full justify-start"
+        />
       )}
       {!loading && !orders.length && !error && (
         <div className="form-card space-y-3 text-center py-8">
@@ -1038,16 +1167,16 @@ export const OrdersPage: React.FC = () => {
           const statusMeta = getOrderStatusMeta(order.status);
           const orderItems = order.items || [];
           return (
-            <li
-              className="form-card space-y-3"
-              key={order.uuid}
-            >
+            <li className="form-card space-y-3" key={order.uuid}>
               {/* Header Kartu Pesanan */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-garis pb-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {order.store?.nama && (
                     <span className="inline-flex items-center gap-1.5 text-sm font-bold text-tinta">
-                      <i className="pi pi-shop text-xs text-nila" aria-hidden="true" />
+                      <i
+                        className="pi pi-shop text-xs text-nila"
+                        aria-hidden="true"
+                      />
                       <span>{order.store.nama}</span>
                     </span>
                   )}
@@ -1063,7 +1192,9 @@ export const OrdersPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-1.5">
                   {order.serah && (
                     <span className="rounded-pil bg-kertas px-2.5 py-0.5 text-[11px] font-medium text-muted">
-                      {order.serah === "ambil" ? "Ambil di toko" : "Kirim ke alamat"}
+                      {order.serah === "ambil"
+                        ? "Ambil di toko"
+                        : "Kirim ke alamat"}
                     </span>
                   )}
                   <span
@@ -1077,7 +1208,10 @@ export const OrdersPage: React.FC = () => {
                   </span>
                   {order.review && (
                     <span className="inline-flex items-center gap-1 rounded-pil bg-teh-muda px-2 py-0.5 text-[10px] font-semibold text-teh-tua">
-                      <i className="pi pi-star-fill text-[9px]" aria-hidden="true" />
+                      <i
+                        className="pi pi-star-fill text-[9px]"
+                        aria-hidden="true"
+                      />
                       <span>Sudah diulas</span>
                     </span>
                   )}
@@ -1109,7 +1243,10 @@ export const OrdersPage: React.FC = () => {
                           />
                         ) : (
                           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-kontrol border border-garis bg-kertas text-muted">
-                            <i className="pi pi-box text-sm" aria-hidden="true" />
+                            <i
+                              className="pi pi-box text-sm"
+                              aria-hidden="true"
+                            />
                           </div>
                         )}
                         <div className="min-w-0">
@@ -1118,10 +1255,11 @@ export const OrdersPage: React.FC = () => {
                           </p>
                           {item.jalur_snapshot && (
                             <span
-                              className={`mt-0.5 inline-block rounded-pil px-2 py-0.5 text-[10px] font-semibold ${item.jalur_snapshot === "charity"
-                                ? "bg-teh-muda text-teh-tua"
-                                : "bg-nila-muda text-nila"
-                                }`}
+                              className={`mt-0.5 inline-block rounded-pil px-2 py-0.5 text-[10px] font-semibold ${
+                                item.jalur_snapshot === "charity"
+                                  ? "bg-teh-muda text-teh-tua"
+                                  : "bg-nila-muda text-nila"
+                              }`}
                             >
                               {item.jalur_snapshot === "charity"
                                 ? "Program Charity"
@@ -1137,48 +1275,58 @@ export const OrdersPage: React.FC = () => {
                   ))}
                 </ul>
               ) : (
-                <p className="text-xs text-muted">Detail barang tersedia di halaman pesanan.</p>
+                <p className="text-xs text-muted">
+                  Detail barang tersedia di halaman pesanan.
+                </p>
               )}
 
               {/* Info Pengiriman / Hold Ringkas */}
               {(order.fulfillment?.kurir ||
                 order.fulfillment?.resi ||
                 (isPendingPay && order.hold_expires_at)) && (
-                  <div className="flex flex-wrap items-center gap-3 rounded-kontrol bg-kertas px-3 py-2 text-xs text-muted">
-                    {order.fulfillment?.kurir && (
-                      <span>
-                        Kurir: <strong className="text-tinta">{order.fulfillment.kurir}</strong>
-                      </span>
-                    )}
-                    {order.fulfillment?.resi && (
-                      <span>
-                        Resi: <strong className="font-mono text-tinta">{order.fulfillment.resi}</strong>
-                      </span>
-                    )}
-                    {isPendingPay && order.hold_expires_at && (
-                      <span>
-                        Batas bayar:{" "}
-                        <strong className="text-kunyit-tua">
-                          {new Date(order.hold_expires_at).toLocaleString("id-ID")}
-                        </strong>
-                      </span>
-                    )}
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-3 rounded-kontrol bg-kertas px-3 py-2 text-xs text-muted">
+                  {order.fulfillment?.kurir && (
+                    <span>
+                      Kurir:{" "}
+                      <strong className="text-tinta">
+                        {order.fulfillment.kurir}
+                      </strong>
+                    </span>
+                  )}
+                  {order.fulfillment?.resi && (
+                    <span>
+                      Resi:{" "}
+                      <strong className="font-mono text-tinta">
+                        {order.fulfillment.resi}
+                      </strong>
+                    </span>
+                  )}
+                  {isPendingPay && order.hold_expires_at && (
+                    <span>
+                      Batas bayar:{" "}
+                      <strong className="text-kunyit-tua">
+                        {new Date(order.hold_expires_at).toLocaleString(
+                          "id-ID",
+                        )}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Footer Kartu: Rincian Harga & Aksi */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-garis pt-3">
                 <div className="space-y-0.5 text-xs">
                   {(typeof order.subtotal_idr === "number" ||
                     typeof order.ongkir_idr === "number") && (
-                      <p className="text-muted">
-                        {typeof order.subtotal_idr === "number" &&
-                          `Subtotal ${formatRupiah(order.subtotal_idr)}`}
-                        {typeof order.ongkir_idr === "number" &&
-                          order.ongkir_idr > 0 &&
-                          ` · Ongkir ${formatRupiah(order.ongkir_idr)}`}
-                      </p>
-                    )}
+                    <p className="text-muted">
+                      {typeof order.subtotal_idr === "number" &&
+                        `Subtotal ${formatRupiah(order.subtotal_idr)}`}
+                      {typeof order.ongkir_idr === "number" &&
+                        order.ongkir_idr > 0 &&
+                        ` · Ongkir ${formatRupiah(order.ongkir_idr)}`}
+                    </p>
+                  )}
                   {typeof order.total_idr === "number" && (
                     <p className="tabular-nums text-sm font-bold text-nila">
                       Total: {formatRupiah(order.total_idr)}
@@ -1186,7 +1334,11 @@ export const OrdersPage: React.FC = () => {
                   )}
                 </div>
                 <Link
-                  className={isPendingPay ? "btn-cta text-xs" : "secondary-action text-xs"}
+                  className={
+                    isPendingPay
+                      ? "btn-cta text-xs"
+                      : "secondary-action text-xs"
+                  }
                   to={`/pesanan/${encodeURIComponent(order.kode)}`}
                   state={{ order }}
                 >
@@ -1236,16 +1388,16 @@ export const OrderPage: React.FC = () => {
     (location.state as { order?: BuyerOrder | CheckoutOrder } | null)?.order ||
     null;
   const [order, setOrder] = useState<BuyerOrder | CheckoutOrder | null>(
-    initialOrder
+    initialOrder,
   );
   const [receipt, setReceipt] = useState<ImpactReceipt | null>(null);
   const [pickupInfo, setPickupInfo] = useState<BuyerOrderPickup | null>(null);
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentInstruction["metode"]>("snap");
   const [vaBank, setVaBank] = useState<string>("bca");
-  const [ewalletProvider, setEwalletProvider] = useState<
-    "gopay" | "shopeepay"
-  >("gopay");
+  const [ewalletProvider, setEwalletProvider] = useState<"gopay" | "shopeepay">(
+    "gopay",
+  );
   const [payment, setPayment] = useState<PaymentInstruction | null>(null);
   const [pollingPayment, setPollingPayment] = useState(false);
   const [syncingPayment, setSyncingPayment] = useState(false);
@@ -1258,11 +1410,13 @@ export const OrderPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const paymentKey = useRef<string | null>(null);
   const [disputeReason, setDisputeReason] = useState("");
-  const [disputeReplyText, setDisputeReplyText] = useState<Record<string, string>>({});
+  const [disputeReplyText, setDisputeReplyText] = useState<
+    Record<string, string>
+  >({});
   const [itemRating, setItemRating] = useState(5);
   const [reviewText, setReviewText] = useState("");
   const [reviewSubmitted, setReviewSubmitted] = useState<boolean>(() =>
-    Boolean(extractOrderReview(initialOrder, code))
+    Boolean(extractOrderReview(initialOrder, code)),
   );
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<
@@ -1272,6 +1426,8 @@ export const OrderPage: React.FC = () => {
   const [loadingReceipt, setLoadingReceipt] = useState(false);
   const [loadingPickup, setLoadingPickup] = useState(false);
   const [loadingAddresses, setLoadingAddresses] = useState(false);
+  const [changingPaymentMethod, setChangingPaymentMethod] = useState(false);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
 
   const loadOrder = async () => {
     if (!token) return;
@@ -1301,7 +1457,7 @@ export const OrderPage: React.FC = () => {
       if (
         data.serah === "ambil" &&
         ["dibayar", "disiapkan", "siap_diambil", "siap_ambil"].includes(
-          data.status.toLowerCase()
+          data.status.toLowerCase(),
         )
       ) {
         setLoadingPickup(true);
@@ -1318,13 +1474,14 @@ export const OrderPage: React.FC = () => {
         cause instanceof ApiClientError &&
         (cause.status === 401 || cause.code === "OTP_INVALID")
       ) {
-        navigate(
-          `/masuk?next=${encodeURIComponent(`/pesanan/${code}`)}`,
-          { replace: true }
-        );
+        navigate(`/masuk?next=${encodeURIComponent(`/pesanan/${code}`)}`, {
+          replace: true,
+        });
         return;
       }
-      setError(cause instanceof Error ? cause.message : "Pesanan gagal dimuat.");
+      setError(
+        cause instanceof Error ? cause.message : "Pesanan gagal dimuat.",
+      );
     } finally {
       setLoading(false);
     }
@@ -1345,7 +1502,7 @@ export const OrderPage: React.FC = () => {
           if (!receipt && shouldLoadImpactReceipt(latest.status)) {
             const latestReceipt = await publicApi.getBuyerImpactReceipt(
               token,
-              code
+              code,
             );
             setReceipt(latestReceipt);
           }
@@ -1355,16 +1512,15 @@ export const OrderPage: React.FC = () => {
             cause instanceof ApiClientError &&
             (cause.status === 401 || cause.code === "OTP_INVALID")
           ) {
-            navigate(
-              `/masuk?next=${encodeURIComponent(`/pesanan/${code}`)}`,
-              { replace: true }
-            );
+            navigate(`/masuk?next=${encodeURIComponent(`/pesanan/${code}`)}`, {
+              replace: true,
+            });
             return;
           }
           setError(
             cause instanceof Error
               ? cause.message
-              : "Pembaruan status pesanan gagal."
+              : "Pembaruan status pesanan gagal.",
           );
         });
     }, 15000);
@@ -1382,8 +1538,8 @@ export const OrderPage: React.FC = () => {
       setSecondsRemaining(
         Math.max(
           0,
-          Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000)
-        )
+          Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000),
+        ),
       );
     };
     updateRemaining();
@@ -1415,7 +1571,10 @@ export const OrderPage: React.FC = () => {
         if (!active) return;
         setSavedAddresses(addresses);
         setSelectedAddressUuid((current) => {
-          if (current && addresses.some((address) => address.uuid === current)) {
+          if (
+            current &&
+            addresses.some((address) => address.uuid === current)
+          ) {
             return current;
           }
           if (
@@ -1432,7 +1591,7 @@ export const OrderPage: React.FC = () => {
           setError(
             cause instanceof Error
               ? cause.message
-              : "Buku alamat belum bisa dimuat."
+              : "Buku alamat belum bisa dimuat.",
           );
         }
       })
@@ -1449,7 +1608,10 @@ export const OrderPage: React.FC = () => {
     return (
       <section className="form-card mx-auto max-w-xl">
         <h1 className="text-xl font-bold">Masuk untuk melihat pesanan</h1>
-        <Link className="primary-action mt-4" to={`/masuk?next=${encodeURIComponent(`/pesanan/${code}`)}`}>
+        <Link
+          className="primary-action mt-4"
+          to={`/masuk?next=${encodeURIComponent(`/pesanan/${code}`)}`}
+        >
           Masuk
         </Link>
       </section>
@@ -1464,7 +1626,8 @@ export const OrderPage: React.FC = () => {
       "menunggu pembayaran",
       "pending_payment",
     ].includes(order.status.toLowerCase());
-  const hasHold = !!order && "hold_expires_at" in order && !!order.hold_expires_at;
+  const hasHold =
+    !!order && "hold_expires_at" in order && !!order.hold_expires_at;
   const holdExpiresAt =
     order && "hold_expires_at" in order ? order.hold_expires_at : undefined;
 
@@ -1491,7 +1654,7 @@ export const OrderPage: React.FC = () => {
       setError("Batas waktu bayar habis. Barang kembali tersedia di katalog.");
     } else {
       setNotice(
-        "Pembayaran masih menunggu konfirmasi webhook. Tekan 'Cek Status Pembayaran' beberapa saat lagi."
+        "Pembayaran masih menunggu konfirmasi webhook. Tekan 'Cek Status Pembayaran' beberapa saat lagi.",
       );
     }
   };
@@ -1519,7 +1682,7 @@ export const OrderPage: React.FC = () => {
       setError(
         cause instanceof Error
           ? cause.message
-          : "Gagal memeriksa status pembayaran."
+          : "Gagal memeriksa status pembayaran.",
       );
     } finally {
       setSyncingPayment(false);
@@ -1532,7 +1695,7 @@ export const OrderPage: React.FC = () => {
       onPending: () => void startPollingOrder(),
       onClosed: () =>
         setNotice(
-          "Popup pembayaran ditutup. Pesanan masih ditahan, klik 'Lanjutkan pembayaran' sebelum batas waktu habis."
+          "Popup pembayaran ditutup. Pesanan masih ditahan, klik 'Lanjutkan pembayaran' sebelum batas waktu habis.",
         ),
       onError: () =>
         setError("Terjadi kendala saat membuka Midtrans Snap. Coba lagi."),
@@ -1545,25 +1708,28 @@ export const OrderPage: React.FC = () => {
     setError(null);
     setNotice(null);
     try {
-      paymentKey.current ||= createIdempotencyKey();
+      if (changingPaymentMethod || !paymentKey.current) {
+        paymentKey.current = createIdempotencyKey();
+      }
       const instruction = await publicApi.createBuyerPayment(
         token,
         order.uuid,
         {
           metode: paymentMethod,
-          mode: paymentMethod === "snap" ? "snap" : "core_api",
+          mode: "snap",
           bank: paymentMethod === "va" ? vaBank : undefined,
           ewallet_provider:
             paymentMethod === "ewallet" ? ewalletProvider : undefined,
         },
-        paymentKey.current
+        paymentKey.current,
       );
       setPayment(instruction);
+      setChangingPaymentMethod(false);
       if (instruction.mode === "snap" || instruction.snap_token) {
         await openSnapCheckout(instruction);
       } else {
         setNotice(
-          "Instruksi pembayaran siap di bawah. Selesaikan pembayaran lalu klik 'Cek Status Pembayaran'."
+          "Instruksi pembayaran siap di bawah. Selesaikan pembayaran lalu klik 'Cek Status Pembayaran'.",
         );
       }
     } catch (cause) {
@@ -1579,13 +1745,13 @@ export const OrderPage: React.FC = () => {
       ) {
         paymentKey.current = null;
         setError(
-          "Layanan pembayaran sedang sibuk, silakan coba beberapa saat lagi."
+          "Layanan pembayaran sedang sibuk, silakan coba beberapa saat lagi.",
         );
       } else {
         setError(
           cause instanceof Error
             ? cause.message
-            : "Instruksi pembayaran gagal dibuat."
+            : "Instruksi pembayaran gagal dibuat.",
         );
       }
     } finally {
@@ -1612,7 +1778,9 @@ export const OrderPage: React.FC = () => {
       });
       await loadOrder();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Pesanan gagal dibatalkan.");
+      setError(
+        cause instanceof Error ? cause.message : "Pesanan gagal dibatalkan.",
+      );
     } finally {
       setBusy(false);
     }
@@ -1637,7 +1805,9 @@ export const OrderPage: React.FC = () => {
       });
       await loadOrder();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Konfirmasi penerimaan gagal.");
+      setError(
+        cause instanceof Error ? cause.message : "Konfirmasi penerimaan gagal.",
+      );
     } finally {
       setBusy(false);
     }
@@ -1649,7 +1819,11 @@ export const OrderPage: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      await publicApi.createBuyerDispute(token, order.uuid, disputeReason.trim());
+      await publicApi.createBuyerDispute(
+        token,
+        order.uuid,
+        disputeReason.trim(),
+      );
       setDisputeReason("");
       setNotice("Komplain berhasil dikirim.");
       showToast({
@@ -1665,7 +1839,7 @@ export const OrderPage: React.FC = () => {
           ? "Batas waktu komplain 48 jam setelah penerimaan telah berakhir."
           : cause instanceof Error
             ? cause.message
-            : "Komplain gagal dikirim."
+            : "Komplain gagal dikirim.",
       );
     } finally {
       setBusy(false);
@@ -1688,7 +1862,9 @@ export const OrderPage: React.FC = () => {
       await loadOrder();
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "Balasan komplain gagal dikirim."
+        cause instanceof Error
+          ? cause.message
+          : "Balasan komplain gagal dikirim.",
       );
     } finally {
       setBusy(false);
@@ -1703,7 +1879,7 @@ export const OrderPage: React.FC = () => {
       await publicApi.updateBuyerOrderAddress(
         token,
         order.uuid,
-        selectedAddressUuid
+        selectedAddressUuid,
       );
       await loadOrder();
       setNotice("Alamat pesanan berhasil diperbarui.");
@@ -1714,7 +1890,7 @@ export const OrderPage: React.FC = () => {
           ? "Alamat tidak dapat diubah karena pesanan sudah disiapkan atau alamat berada di zona ongkir berbeda."
           : cause instanceof Error
             ? cause.message
-            : "Alamat pesanan gagal diperbarui."
+            : "Alamat pesanan gagal diperbarui.",
       );
     } finally {
       setBusy(false);
@@ -1738,15 +1914,14 @@ export const OrderPage: React.FC = () => {
     } catch (cause) {
       if (
         cause instanceof ApiClientError &&
-        (cause.status === 409 ||
-          cause.message.toLowerCase().includes("sudah"))
+        (cause.status === 409 || cause.message.toLowerCase().includes("sudah"))
       ) {
         saveLocalOrderReview([order.uuid, code], {});
         setReviewSubmitted(true);
         setNotice("Ulasan pesanan ini sudah tercatat.");
       } else {
         setError(
-          cause instanceof Error ? cause.message : "Ulasan gagal dikirim."
+          cause instanceof Error ? cause.message : "Ulasan gagal dikirim.",
         );
       }
     } finally {
@@ -1755,26 +1930,62 @@ export const OrderPage: React.FC = () => {
   };
 
   return (
-    <section className="mx-auto max-w-3xl space-y-5">
-      <header>
-        <p className="text-sm font-semibold text-nila">Pesanan</p>
-        <h1 className="mt-1 text-2xl font-bold text-tinta">{code}</h1>
+    <section className="mx-auto max-w-4xl space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Link
+            to="/pesanan"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-nila hover:underline"
+          >
+            <i className="pi pi-arrow-left text-[11px]" aria-hidden="true" />
+            <span>Kembali ke daftar pesanan</span>
+          </Link>
+          <h1 className="mt-1 text-2xl font-bold text-tinta tabular-nums">
+            {code}
+          </h1>
+        </div>
+        {order && order.status.toLowerCase().includes("selesai") && (
+          <Button
+            type="button"
+            label="Lihat & Cetak Invoice"
+            icon="pi pi-file-pdf"
+            outlined
+            size="small"
+            className="min-h-[44px]"
+            onClick={() => setInvoiceOpen(true)}
+          />
+        )}
       </header>
       {error && (
-        <Message severity="error" text={error} className="w-full justify-start" />
+        <Message
+          severity="error"
+          text={error}
+          className="w-full justify-start"
+        />
       )}
       {notice && (
-        <Message severity="success" text={notice} className="w-full justify-start" />
+        <Message
+          severity="success"
+          text={notice}
+          className="w-full justify-start"
+        />
       )}
       {loading && !order && (
-        <div className="space-y-4" role="status" aria-label="Memuat detail pesanan">
+        <div
+          className="space-y-4"
+          role="status"
+          aria-label="Memuat detail pesanan"
+        >
           <Skeleton height="9rem" borderRadius="12px" />
           <Skeleton height="12rem" borderRadius="12px" />
           <Skeleton height="10rem" borderRadius="12px" />
         </div>
       )}
       {loading && order && (
-        <p className="flex items-center gap-2 text-xs font-medium text-muted" role="status">
+        <p
+          className="flex items-center gap-2 text-xs font-medium text-muted"
+          role="status"
+        >
           <i className="pi pi-spin pi-spinner text-nila" aria-hidden="true" />
           <span>Menyegarkan data pesanan terbaru…</span>
         </p>
@@ -1783,63 +1994,135 @@ export const OrderPage: React.FC = () => {
         <>
           {(() => {
             const statusMeta = getOrderStatusMeta(order.status);
+            const normalizedStatus = order.status.toLowerCase();
+            const isCancelledOrExpired =
+              normalizedStatus.includes("batal") ||
+              normalizedStatus.includes("kedaluwarsa") ||
+              normalizedStatus.includes("expired");
+            const steps = [
+              { key: "menunggu", label: "Menunggu Bayar" },
+              { key: "dibayar", label: "Dibayar" },
+              { key: "disiapkan", label: "Disiapkan" },
+              {
+                key: "serah",
+                label: order.serah === "ambil" ? "Siap Diambil" : "Dikirim",
+              },
+              { key: "selesai", label: "Selesai" },
+            ];
+            const activeStepIdx = normalizedStatus.includes("selesai")
+              ? 4
+              : normalizedStatus.includes("dikirim") ||
+                  normalizedStatus.includes("siap_diambil") ||
+                  normalizedStatus.includes("diterima")
+                ? 3
+                : normalizedStatus.includes("disiapkan")
+                  ? 2
+                  : normalizedStatus.includes("dibayar")
+                    ? 1
+                    : 0;
+
             return (
-              <div className="form-card">
-                <p className="text-sm text-muted">Status pesanan</p>
-                <div className="mt-2 flex flex-wrap items-center gap-2.5">
-                  <span
-                    className={`inline-flex items-center gap-2 rounded-pil border px-3 py-1 text-sm font-bold ${statusMeta.badgeClass}`}
-                  >
-                    <i
-                      className={`${statusMeta.icon} text-xs`}
-                      aria-hidden="true"
-                    />
-                    <span>{statusMeta.label}</span>
-                  </span>
+              <div className="form-card space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-muted">
+                      Status pesanan
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+                      <span
+                        className={`inline-flex items-center gap-2 rounded-pil border px-3 py-1 text-sm font-bold ${statusMeta.badgeClass}`}
+                      >
+                        <i
+                          className={`${statusMeta.icon} text-xs`}
+                          aria-hidden="true"
+                        />
+                        <span>{statusMeta.label}</span>
+                      </span>
+                      {"created_at" in order && order.created_at && (
+                        <span className="text-xs text-muted">
+                          Dibuat {formatDateId(order.created_at)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isPendingPayment ? (
+                      <Button
+                        type="button"
+                        label={
+                          syncingPayment
+                            ? "Memeriksa…"
+                            : "Cek Status Pembayaran"
+                        }
+                        icon={
+                          syncingPayment
+                            ? "pi pi-spin pi-spinner"
+                            : "pi pi-refresh"
+                        }
+                        outlined
+                        size="small"
+                        disabled={syncingPayment || busy || pollingPayment}
+                        onClick={() => void syncPaymentStatus()}
+                      />
+                    ) : (
+                      <Button
+                        type="button"
+                        label="Muat ulang status"
+                        icon="pi pi-refresh"
+                        outlined
+                        size="small"
+                        disabled={loading || busy}
+                        onClick={() => void loadOrder()}
+                      />
+                    )}
+                  </div>
                 </div>
+
+                {!isCancelledOrExpired && (
+                  <ol
+                    aria-label="Tahapan pesanan"
+                    className="grid grid-cols-5 gap-1.5 border-t border-garis pt-3"
+                  >
+                    {steps.map((st, idx) => {
+                      const reached = idx <= activeStepIdx;
+                      return (
+                        <li key={st.key} className="space-y-1.5 text-center">
+                          <div
+                            className={`h-1.5 w-full rounded-full ${
+                              reached ? "bg-teh" : "bg-garis"
+                            }`}
+                          />
+                          <p
+                            className={`text-[11px] leading-tight ${
+                              reached
+                                ? "font-bold text-tinta"
+                                : "font-medium text-muted"
+                            }`}
+                          >
+                            {st.label}
+                          </p>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+
                 {hasHold && (
-                  <p className="mt-3 text-sm text-muted">
-                    Batas penahanan:{" "}
-                    {secondsRemaining === 0
-                      ? "Masa penahanan telah berakhir."
-                      : secondsRemaining !== null
-                        ? `${Math.floor(secondsRemaining / 60)} menit ${secondsRemaining % 60} detik`
-                        : holdExpiresAt
-                          ? new Date(holdExpiresAt).toLocaleString("id-ID")
-                          : ""}
+                  <p className="rounded-kontrol bg-kunyit-muda/70 px-3 py-2 text-xs font-semibold text-kunyit-tua">
+                    {secondsRemaining === 0 ? (
+                      "Waktu pembayaran habis. Klik 'Cek Status Pembayaran' untuk memperbarui status pesanan."
+                    ) : (
+                      <>
+                        Sisa waktu pembayaran:{" "}
+                        {secondsRemaining !== null
+                          ? `${Math.floor(secondsRemaining / 60)} menit ${secondsRemaining % 60} detik`
+                          : holdExpiresAt
+                            ? new Date(holdExpiresAt).toLocaleString("id-ID")
+                            : ""}
+                      </>
+                    )}
                   </p>
                 )}
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {isPendingPayment ? (
-                    <Button
-                      type="button"
-                      label={
-                        syncingPayment
-                          ? "Memeriksa…"
-                          : "Cek Status Pembayaran"
-                      }
-                      icon={
-                        syncingPayment
-                          ? "pi pi-spin pi-spinner"
-                          : "pi pi-refresh"
-                      }
-                      outlined
-                      size="small"
-                      disabled={syncingPayment || busy || pollingPayment}
-                      onClick={() => void syncPaymentStatus()}
-                    />
-                  ) : (
-                    <Button
-                      type="button"
-                      label="Muat ulang status"
-                      icon="pi pi-refresh"
-                      outlined
-                      size="small"
-                      disabled={loading || busy}
-                      onClick={() => void loadOrder()}
-                    />
-                  )}
-                </div>
               </div>
             );
           })()}
@@ -1919,10 +2202,11 @@ export const OrderPage: React.FC = () => {
                         )}
                         {"jalur_snapshot" in item && item.jalur_snapshot && (
                           <span
-                            className={`mt-0.5 inline-block rounded-pil px-2 py-0.5 text-[10px] font-semibold ${item.jalur_snapshot === "charity"
-                              ? "bg-teh-muda text-teh-tua"
-                              : "bg-nila-muda text-nila"
-                              }`}
+                            className={`mt-0.5 inline-block rounded-pil px-2 py-0.5 text-[10px] font-semibold ${
+                              item.jalur_snapshot === "charity"
+                                ? "bg-teh-muda text-teh-tua"
+                                : "bg-nila-muda text-nila"
+                            }`}
                           >
                             {item.jalur_snapshot === "charity"
                               ? "Program Charity"
@@ -1940,22 +2224,24 @@ export const OrderPage: React.FC = () => {
             )}
 
             <dl className="space-y-1.5 border-t border-garis pt-3 text-xs">
-              {"subtotal_idr" in order && typeof order.subtotal_idr === "number" && (
-                <div className="flex justify-between gap-4">
-                  <dt className="text-muted">Subtotal barang</dt>
-                  <dd className="tabular-nums font-semibold text-tinta">
-                    {formatRupiah(order.subtotal_idr)}
-                  </dd>
-                </div>
-              )}
-              {"ongkir_idr" in order && typeof order.ongkir_idr === "number" && (
-                <div className="flex justify-between gap-4">
-                  <dt className="text-muted">Ongkos kirim</dt>
-                  <dd className="tabular-nums font-semibold text-tinta">
-                    {formatRupiah(order.ongkir_idr)}
-                  </dd>
-                </div>
-              )}
+              {"subtotal_idr" in order &&
+                typeof order.subtotal_idr === "number" && (
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-muted">Subtotal barang</dt>
+                    <dd className="tabular-nums font-semibold text-tinta">
+                      {formatRupiah(order.subtotal_idr)}
+                    </dd>
+                  </div>
+                )}
+              {"ongkir_idr" in order &&
+                typeof order.ongkir_idr === "number" && (
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-muted">Ongkos kirim</dt>
+                    <dd className="tabular-nums font-semibold text-tinta">
+                      {formatRupiah(order.ongkir_idr)}
+                    </dd>
+                  </div>
+                )}
               {"packing_fee_idr" in order &&
                 typeof order.packing_fee_idr === "number" &&
                 order.packing_fee_idr > 0 && (
@@ -1989,7 +2275,9 @@ export const OrderPage: React.FC = () => {
               {typeof order.total_idr === "number" && (
                 <div className="flex justify-between gap-4 border-t border-garis pt-2 text-sm font-bold text-nila">
                   <dt>Total pembayaran</dt>
-                  <dd className="tabular-nums">{formatRupiah(order.total_idr)}</dd>
+                  <dd className="tabular-nums">
+                    {formatRupiah(order.total_idr)}
+                  </dd>
                 </div>
               )}
             </dl>
@@ -2003,12 +2291,14 @@ export const OrderPage: React.FC = () => {
 
               {holdExpired && (
                 <p className="rounded-kartu border border-bahaya bg-bahaya-muda p-3 text-xs font-medium text-bahaya">
-                  Batas waktu bayar telah habis. Klik &quot;Cek Status Pembayaran&quot;
-                  untuk memeriksa status terbaru pesanan.
+                  Batas waktu bayar telah habis. Klik &quot;Cek Status
+                  Pembayaran&quot; untuk memeriksa status terbaru pesanan.
                 </p>
               )}
 
-              {existingPayment?.snap_token && !holdExpired ? (
+              {existingPayment?.snap_token &&
+              !holdExpired &&
+              !changingPaymentMethod ? (
                 <div className="space-y-3">
                   <button
                     type="button"
@@ -2016,47 +2306,70 @@ export const OrderPage: React.FC = () => {
                     onClick={() => void openSnapCheckout(existingPayment)}
                     className="btn-cta w-full text-sm"
                   >
-                    <i className="pi pi-credit-card text-sm" aria-hidden="true" />
+                    <i
+                      className="pi pi-credit-card text-sm"
+                      aria-hidden="true"
+                    />
                     <span>
                       {pollingPayment
                         ? "Memverifikasi pembayaran…"
-                        : "Lanjutkan pembayaran"}
+                        : "Lanjutkan pembayaran (Midtrans Snap)"}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || pollingPayment}
+                    onClick={() => setChangingPaymentMethod(true)}
+                    className="secondary-action w-full justify-center text-xs"
+                  >
+                    <i className="pi pi-sliders-h text-xs" aria-hidden="true" />
+                    <span>Ganti metode pembayaran</span>
                   </button>
                 </div>
               ) : (
                 <>
                   <div className="space-y-2">
-                    <p className="text-xs font-semibold text-tinta">
-                      Pilih cara bayar
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-tinta">
+                        Pilih metode pembayaran (Midtrans Snap)
+                      </p>
+                      {existingPayment?.snap_token && (
+                        <button
+                          type="button"
+                          onClick={() => setChangingPaymentMethod(false)}
+                          className="cursor-pointer text-xs font-semibold text-nila hover:underline"
+                        >
+                          Batal ganti
+                        </button>
+                      )}
+                    </div>
                     <div className="grid gap-2.5 sm:grid-cols-2">
                       {[
                         {
                           value: "snap" as const,
-                          title: "Midtrans Snap",
-                          desc: "Popup instan: QRIS, VA, GoPay & ShopeePay",
+                          title: "Semua Metode Snap",
+                          desc: "Bebas pilih QRIS, VA, GoPay & ShopeePay di Snap",
                           badge: "SNAP",
                           badgeBg: "#24348F",
                         },
                         {
                           value: "qris" as const,
-                          title: "QRIS",
-                          desc: "Scan QR langsung di halaman ini",
+                          title: "QRIS (via Snap)",
+                          desc: "Buka Snap langsung fokus ke pembayaran QRIS",
                           badge: "QRIS",
                           badgeBg: "#1B7F46",
                         },
                         {
                           value: "va" as const,
-                          title: "Virtual Account",
+                          title: "Virtual Account (via Snap)",
                           desc: "BCA, BNI, BRI, CIMB, Permata, Mandiri",
                           badge: "BANK VA",
                           badgeBg: "#1668B0",
                         },
                         {
                           value: "ewallet" as const,
-                          title: "E-Wallet",
-                          desc: "GoPay & ShopeePay langsung",
+                          title: "E-Wallet (via Snap)",
+                          desc: "GoPay atau ShopeePay via popup Snap",
                           badge: "WALLET",
                           badgeBg: "#6B3FA0",
                         },
@@ -2108,12 +2421,42 @@ export const OrderPage: React.FC = () => {
                       </p>
                       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                         {[
-                          { code: "bca", name: "BCA VA", short: "BCA", color: "#00529C" },
-                          { code: "bni", name: "BNI VA", short: "BNI", color: "#F15A22" },
-                          { code: "bri", name: "BRI VA", short: "BRI", color: "#00529C" },
-                          { code: "cimb", name: "CIMB Niaga", short: "CIMB", color: "#7B0D16" },
-                          { code: "permata", name: "Permata VA", short: "PRM", color: "#006B3F" },
-                          { code: "mandiri", name: "Mandiri Bill", short: "MDR", color: "#003D79" },
+                          {
+                            code: "bca",
+                            name: "BCA VA",
+                            short: "BCA",
+                            color: "#00529C",
+                          },
+                          {
+                            code: "bni",
+                            name: "BNI VA",
+                            short: "BNI",
+                            color: "#F15A22",
+                          },
+                          {
+                            code: "bri",
+                            name: "BRI VA",
+                            short: "BRI",
+                            color: "#00529C",
+                          },
+                          {
+                            code: "cimb",
+                            name: "CIMB Niaga",
+                            short: "CIMB",
+                            color: "#7B0D16",
+                          },
+                          {
+                            code: "permata",
+                            name: "Permata VA",
+                            short: "PRM",
+                            color: "#006B3F",
+                          },
+                          {
+                            code: "mandiri",
+                            name: "Mandiri Bill",
+                            short: "MDR",
+                            color: "#003D79",
+                          },
                         ].map((bank) => {
                           const selected = vaBank === bank.code;
                           return (
@@ -2205,10 +2548,11 @@ export const OrderPage: React.FC = () => {
                     className="btn-cta w-full text-sm"
                   >
                     <i
-                      className={`pi ${busy || pollingPayment
-                        ? "pi-spin pi-spinner"
-                        : "pi-credit-card"
-                        } text-sm`}
+                      className={`pi ${
+                        busy || pollingPayment
+                          ? "pi-spin pi-spinner"
+                          : "pi-credit-card"
+                      } text-sm`}
                       aria-hidden="true"
                     />
                     <span>
@@ -2224,201 +2568,208 @@ export const OrderPage: React.FC = () => {
                 </>
               )}
 
-              {existingPayment && (() => {
-                const pi = existingPayment.payment_instructions;
-                const qrUrl = pi?.qr_url || existingPayment.qris_url;
-                const vaNumber = pi?.va_number || existingPayment.va_number;
-                const vaBankName = pi?.bank || existingPayment.bank;
-                const billerCode = pi?.biller_code;
-                const billKey = pi?.bill_key;
-                const deeplinkUrl = pi?.deeplink_url;
-                const expiryTime =
-                  pi?.expiry_time ||
-                  existingPayment.kedaluwarsa_pada ||
-                  existingPayment.expires_at;
+              {existingPayment &&
+                (() => {
+                  const pi = existingPayment.payment_instructions;
+                  const qrUrl = pi?.qr_url || existingPayment.qris_url;
+                  const vaNumber = pi?.va_number || existingPayment.va_number;
+                  const vaBankName = pi?.bank || existingPayment.bank;
+                  const billerCode = pi?.biller_code;
+                  const billKey = pi?.bill_key;
+                  const deeplinkUrl = pi?.deeplink_url;
+                  const expiryTime =
+                    pi?.expiry_time ||
+                    existingPayment.kedaluwarsa_pada ||
+                    existingPayment.expires_at;
 
-                return (
-                  <div className="space-y-3 rounded-kartu border border-teh bg-teh-muda p-4 text-sm text-tinta">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-semibold text-teh-tua">
-                        Instruksi pembayaran
-                      </p>
-                      <span className="rounded-pil bg-putih px-2.5 py-0.5 text-xs font-semibold text-teh-tua">
-                        {existingPayment.status}
-                      </span>
-                    </div>
-                    <div className="grid gap-1 text-xs sm:grid-cols-2">
-                      <p>
-                        <span className="text-muted">Metode:</span>{" "}
-                        <strong>
-                          {existingPayment.metode.toUpperCase()}
-                          {vaBankName ? ` (${vaBankName.toUpperCase()})` : ""}
-                        </strong>
-                      </p>
-                      {existingPayment.gateway_ref && (
-                        <p>
-                          <span className="text-muted">Referensi:</span>{" "}
-                          <strong className="font-mono">
-                            {existingPayment.gateway_ref}
-                          </strong>
+                  return (
+                    <div className="space-y-3 rounded-kartu border border-teh bg-teh-muda p-4 text-sm text-tinta">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-semibold text-teh-tua">
+                          Instruksi pembayaran
                         </p>
-                      )}
-                      {typeof existingPayment.jumlah_idr === "number" && (
+                        <span className="rounded-pil bg-putih px-2.5 py-0.5 text-xs font-semibold text-teh-tua">
+                          {existingPayment.status}
+                        </span>
+                      </div>
+                      <div className="grid gap-1 text-xs sm:grid-cols-2">
                         <p>
-                          <span className="text-muted">Nominal:</span>{" "}
-                          <strong className="tabular-nums text-nila">
-                            {formatRupiah(existingPayment.jumlah_idr)}
-                          </strong>
-                        </p>
-                      )}
-                      {expiryTime && (
-                        <p>
-                          <span className="text-muted">Batas bayar:</span>{" "}
+                          <span className="text-muted">Metode:</span>{" "}
                           <strong>
-                            {new Date(expiryTime).toLocaleString("id-ID")}
+                            {existingPayment.metode.toUpperCase()}
+                            {vaBankName ? ` (${vaBankName.toUpperCase()})` : ""}
                           </strong>
                         </p>
-                      )}
-                    </div>
+                        {existingPayment.gateway_ref && (
+                          <p>
+                            <span className="text-muted">Referensi:</span>{" "}
+                            <strong className="font-mono">
+                              {existingPayment.gateway_ref}
+                            </strong>
+                          </p>
+                        )}
+                        {typeof existingPayment.jumlah_idr === "number" && (
+                          <p>
+                            <span className="text-muted">Nominal:</span>{" "}
+                            <strong className="tabular-nums text-nila">
+                              {formatRupiah(existingPayment.jumlah_idr)}
+                            </strong>
+                          </p>
+                        )}
+                        {expiryTime && (
+                          <p>
+                            <span className="text-muted">Batas bayar:</span>{" "}
+                            <strong>
+                              {new Date(expiryTime).toLocaleString("id-ID")}
+                            </strong>
+                          </p>
+                        )}
+                      </div>
 
-                    {vaNumber && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-kontrol bg-putih px-3 py-2.5">
-                        <div>
-                          <span className="block text-[11px] text-muted">
-                            Nomor Virtual Account{" "}
-                            {vaBankName ? vaBankName.toUpperCase() : ""}
-                          </span>
-                          <span className="font-mono text-base font-bold text-nila">
-                            {vaNumber}
-                          </span>
+                      {vaNumber && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-kontrol bg-putih px-3 py-2.5">
+                          <div>
+                            <span className="block text-[11px] text-muted">
+                              Nomor Virtual Account{" "}
+                              {vaBankName ? vaBankName.toUpperCase() : ""}
+                            </span>
+                            <span className="font-mono text-base font-bold text-nila">
+                              {vaNumber}
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            label="Salin VA"
+                            icon="pi pi-copy"
+                            outlined
+                            size="small"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(vaNumber);
+                              setNotice("Nomor Virtual Account disalin.");
+                            }}
+                          />
                         </div>
-                        <Button
-                          type="button"
-                          label="Salin VA"
-                          icon="pi pi-copy"
-                          outlined
-                          size="small"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(vaNumber);
-                            setNotice("Nomor Virtual Account disalin.");
-                          }}
-                        />
-                      </div>
-                    )}
+                      )}
 
-                    {(billerCode || billKey) && (
-                      <div className="space-y-2 rounded-kontrol bg-putih px-3 py-2.5 text-xs">
-                        {billerCode && (
-                          <div className="flex items-center justify-between gap-2">
-                            <span>
-                              Kode Perusahaan (Biller Code):{" "}
-                              <strong className="font-mono text-sm text-nila">
-                                {billerCode}
-                              </strong>
-                            </span>
-                            <Button
-                              type="button"
-                              label="Salin"
-                              outlined
-                              size="small"
-                              onClick={() => {
-                                void navigator.clipboard?.writeText(billerCode);
-                                setNotice("Biller code disalin.");
-                              }}
-                            />
-                          </div>
-                        )}
-                        {billKey && (
-                          <div className="flex items-center justify-between gap-2">
-                            <span>
-                              Kode Bayar (Bill Key):{" "}
-                              <strong className="font-mono text-sm text-nila">
-                                {billKey}
-                              </strong>
-                            </span>
-                            <Button
-                              type="button"
-                              label="Salin"
-                              outlined
-                              size="small"
-                              onClick={() => {
-                                void navigator.clipboard?.writeText(billKey);
-                                setNotice("Bill key disalin.");
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    )}
+                      {(billerCode || billKey) && (
+                        <div className="space-y-2 rounded-kontrol bg-putih px-3 py-2.5 text-xs">
+                          {billerCode && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span>
+                                Kode Perusahaan (Biller Code):{" "}
+                                <strong className="font-mono text-sm text-nila">
+                                  {billerCode}
+                                </strong>
+                              </span>
+                              <Button
+                                type="button"
+                                label="Salin"
+                                outlined
+                                size="small"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(
+                                    billerCode,
+                                  );
+                                  setNotice("Biller code disalin.");
+                                }}
+                              />
+                            </div>
+                          )}
+                          {billKey && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span>
+                                Kode Bayar (Bill Key):{" "}
+                                <strong className="font-mono text-sm text-nila">
+                                  {billKey}
+                                </strong>
+                              </span>
+                              <Button
+                                type="button"
+                                label="Salin"
+                                outlined
+                                size="small"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(billKey);
+                                  setNotice("Bill key disalin.");
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
 
-                    {qrUrl && (
-                      <div className="flex flex-col items-center gap-2 rounded-kontrol bg-putih p-4">
-                        <img
-                          className="max-h-64 rounded-kontrol border border-garis bg-putih p-2"
-                          src={qrUrl}
-                          alt="Kode QRIS pembayaran"
-                          width={256}
-                          height={256}
-                        />
-                        <p className="text-xs text-muted">
-                          Pindai QR dengan aplikasi e-wallet atau mobile banking
-                        </p>
-                      </div>
-                    )}
+                      {qrUrl && (
+                        <div className="flex flex-col items-center gap-2 rounded-kontrol bg-putih p-4">
+                          <img
+                            className="max-h-64 rounded-kontrol border border-garis bg-putih p-2"
+                            src={qrUrl}
+                            alt="Kode QRIS pembayaran"
+                            width={256}
+                            height={256}
+                          />
+                          <p className="text-xs text-muted">
+                            Pindai QR dengan aplikasi e-wallet atau mobile
+                            banking
+                          </p>
+                        </div>
+                      )}
 
-                    {deeplinkUrl && (
-                      <a
-                        className="btn-cta w-full text-xs"
-                        href={deeplinkUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <i className="pi pi-external-link text-xs" aria-hidden="true" />
-                        <span>Buka aplikasi e-wallet untuk membayar</span>
-                      </a>
-                    )}
-
-                    {existingPayment.instructions?.map((instruction) => (
-                      <p className="text-xs" key={instruction}>
-                        {instruction}
-                      </p>
-                    ))}
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <Button
-                        type="button"
-                        label={
-                          syncingPayment
-                            ? "Memeriksa…"
-                            : "Cek Status Pembayaran"
-                        }
-                        icon={
-                          syncingPayment
-                            ? "pi pi-spin pi-spinner"
-                            : "pi pi-refresh"
-                        }
-                        size="small"
-                        disabled={syncingPayment || busy}
-                        onClick={() => void syncPaymentStatus()}
-                      />
-                      {(existingPayment.redirect_url ||
-                        existingPayment.payment_url) && (
+                      {deeplinkUrl && (
                         <a
-                          className="secondary-action text-xs"
-                          href={
-                            existingPayment.redirect_url ||
-                            existingPayment.payment_url
-                          }
+                          className="btn-cta w-full text-xs"
+                          href={deeplinkUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          Buka halaman pembayaran Midtrans
+                          <i
+                            className="pi pi-external-link text-xs"
+                            aria-hidden="true"
+                          />
+                          <span>Buka aplikasi e-wallet untuk membayar</span>
                         </a>
                       )}
+
+                      {existingPayment.instructions?.map((instruction) => (
+                        <p className="text-xs" key={instruction}>
+                          {instruction}
+                        </p>
+                      ))}
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <Button
+                          type="button"
+                          label={
+                            syncingPayment
+                              ? "Memeriksa…"
+                              : "Cek Status Pembayaran"
+                          }
+                          icon={
+                            syncingPayment
+                              ? "pi pi-spin pi-spinner"
+                              : "pi pi-refresh"
+                          }
+                          size="small"
+                          disabled={syncingPayment || busy}
+                          onClick={() => void syncPaymentStatus()}
+                        />
+                        {(existingPayment.redirect_url ||
+                          existingPayment.payment_url) && (
+                          <a
+                            className="secondary-action text-xs"
+                            href={
+                              existingPayment.redirect_url ||
+                              existingPayment.payment_url
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Buka halaman pembayaran Midtrans
+                          </a>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })()}
+                  );
+                })()}
               <Button
                 type="button"
                 label="Batalkan sebelum membayar"
@@ -2450,21 +2801,25 @@ export const OrderPage: React.FC = () => {
                 {order.fulfillment.resi && (
                   <p className="text-sm text-tinta">
                     <span className="text-muted">Nomor resi:</span>{" "}
-                    <strong className="font-mono">{order.fulfillment.resi}</strong>
+                    <strong className="font-mono">
+                      {order.fulfillment.resi}
+                    </strong>
                   </p>
                 )}
                 {order.fulfillment.ambil_deadline && (
                   <p className="text-sm text-tinta">
                     <span className="text-muted">Batas waktu ambil:</span>{" "}
                     <strong>
-                      {new Date(order.fulfillment.ambil_deadline).toLocaleString(
-                        "id-ID"
-                      )}
+                      {new Date(
+                        order.fulfillment.ambil_deadline,
+                      ).toLocaleString("id-ID")}
                     </strong>
                   </p>
                 )}
                 {order.fulfillment.catatan && (
-                  <p className="text-xs text-muted">{order.fulfillment.catatan}</p>
+                  <p className="text-xs text-muted">
+                    {order.fulfillment.catatan}
+                  </p>
                 )}
               </div>
             )}
@@ -2475,10 +2830,16 @@ export const OrderPage: React.FC = () => {
               ("pickup_code" in order ? order.pickup_code : null);
             const pickupDeadline =
               pickupInfo?.ambil_deadline ||
-              ("fulfillment" in order ? order.fulfillment?.ambil_deadline : null);
+              ("fulfillment" in order
+                ? order.fulfillment?.ambil_deadline
+                : null);
             if (loadingPickup && !pickupInfo && !pickupCode) {
               return (
-                <div className="form-card space-y-2" role="status" aria-label="Memuat titik ambil">
+                <div
+                  className="form-card space-y-2"
+                  role="status"
+                  aria-label="Memuat titik ambil"
+                >
                   <p className="text-xs font-medium text-muted">
                     Memuat alamat titik ambil…
                   </p>
@@ -2564,8 +2925,9 @@ export const OrderPage: React.FC = () => {
                       className="form-input"
                       value={selectedAddressUuid}
                       options={savedAddresses.map((address) => ({
-                        label: `${address.penerima} - ${address.jalan || address.jalan_nomor_enc || ""}, ${address.region_nama || address.region_id
-                          }`,
+                        label: `${address.penerima} - ${address.jalan || address.jalan_nomor_enc || ""}, ${
+                          address.region_nama || address.region_id
+                        }`,
                         value: address.uuid,
                       }))}
                       optionLabel="label"
@@ -2597,9 +2959,16 @@ export const OrderPage: React.FC = () => {
             )}
 
           {loadingReceipt && !receipt && (
-            <div className="form-card space-y-4" role="status" aria-label="Memuat rincian pembayaran">
+            <div
+              className="form-card space-y-4"
+              role="status"
+              aria-label="Memuat rincian pembayaran"
+            >
               <div className="flex items-center gap-2 text-sm font-semibold text-muted">
-                <i className="pi pi-spin pi-spinner text-nila" aria-hidden="true" />
+                <i
+                  className="pi pi-spin pi-spinner text-nila"
+                  aria-hidden="true"
+                />
                 <span>Memuat rincian pembayaran &amp; Kuitansi Kebaikan…</span>
               </div>
               <Skeleton height="6rem" borderRadius="8px" />
@@ -2616,9 +2985,11 @@ export const OrderPage: React.FC = () => {
                     ([label, amount]) => (
                       <div className="flex justify-between gap-4" key={label}>
                         <dt>{label.replace(/_/g, " ")}</dt>
-                        <dd className="font-semibold">{formatRupiah(amount)}</dd>
+                        <dd className="font-semibold">
+                          {formatRupiah(amount)}
+                        </dd>
                       </div>
-                    )
+                    ),
                   )}
                 </dl>
               </section>
@@ -2636,17 +3007,17 @@ export const OrderPage: React.FC = () => {
 
                     {typeof receipt.ringkasan_kebaikan
                       .total_dana_kebaikan_idr === "number" && (
-                        <div className="flex items-center justify-between rounded-kartu border border-teh bg-putih px-3.5 py-2.5 text-sm">
-                          <span className="font-medium text-muted">
-                            Total dana kebaikan tersalurkan
-                          </span>
-                          <strong className="tabular-nums text-base font-bold text-teh-tua">
-                            {formatRupiah(
-                              receipt.ringkasan_kebaikan.total_dana_kebaikan_idr
-                            )}
-                          </strong>
-                        </div>
-                      )}
+                      <div className="flex items-center justify-between rounded-kartu border border-teh bg-putih px-3.5 py-2.5 text-sm">
+                        <span className="font-medium text-muted">
+                          Total dana kebaikan tersalurkan
+                        </span>
+                        <strong className="tabular-nums text-base font-bold text-teh-tua">
+                          {formatRupiah(
+                            receipt.ringkasan_kebaikan.total_dana_kebaikan_idr,
+                          )}
+                        </strong>
+                      </div>
+                    )}
 
                     {!!receipt.ringkasan_kebaikan.alokasi_dana?.length && (
                       <div className="space-y-2.5">
@@ -2687,7 +3058,7 @@ export const OrderPage: React.FC = () => {
                                   </div>
                                 )}
                               </li>
-                            )
+                            ),
                           )}
                         </ul>
                       </div>
@@ -2721,7 +3092,7 @@ export const OrderPage: React.FC = () => {
                                   {formatRupiah(prog.nominal_idr)}
                                 </strong>
                               </li>
-                            )
+                            ),
                           )}
                         </ul>
                       </div>
@@ -2746,7 +3117,7 @@ export const OrderPage: React.FC = () => {
                                   {item.jalur_label}
                                 </span>
                               </li>
-                            )
+                            ),
                           )}
                         </ul>
                       </div>
@@ -2762,7 +3133,7 @@ export const OrderPage: React.FC = () => {
                             {formatRupiah(amount)}
                           </dd>
                         </div>
-                      )
+                      ),
                     )}
                   </dl>
                 ) : null}
@@ -2792,83 +3163,125 @@ export const OrderPage: React.FC = () => {
                 </p>
               </div>
               <div className="space-y-4">
-                {order.disputes.map((dispute) => (
-                  <div
-                    key={dispute.uuid}
-                    className="space-y-3 rounded-kartu border border-garis bg-kertas/50 p-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wide text-nila">
-                        Status: {dispute.status || "diajukan"}
-                      </span>
-                      {dispute.putusan && (
-                        <span className="rounded-pil bg-teh-muda px-2.5 py-0.5 text-xs font-semibold text-teh-tua">
-                          Putusan: {dispute.putusan}
-                        </span>
+                {order.disputes.map((dispute) => {
+                  const rawStatus = (dispute.status || "dibuka").toLowerCase();
+                  const statusLabel =
+                    rawStatus === "dibuka" || rawStatus === "terbuka"
+                      ? "Menunggu Tanggapan"
+                      : rawStatus === "ditanggapi"
+                        ? "Ditanggapi Koordinator"
+                        : rawStatus === "diputus"
+                          ? "Diputus Admin"
+                          : rawStatus === "selesai"
+                            ? "Selesai"
+                            : dispute.status || "Diajukan";
+                  const putusanLabel =
+                    dispute.putusan === "tolak"
+                      ? "Komplain Ditolak"
+                      : dispute.putusan === "refund_sebagian"
+                        ? "Refund Sebagian"
+                        : dispute.putusan === "refund_penuh"
+                          ? "Refund Penuh"
+                          : dispute.putusan;
+                  const isDisputeClosed =
+                    rawStatus === "diputus" || rawStatus === "selesai";
+
+                  return (
+                    <div
+                      key={dispute.uuid}
+                      className="space-y-3 rounded-kartu border border-garis bg-kertas/50 p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-pil bg-nila-muda px-2.5 py-0.5 text-xs font-bold text-nila">
+                            {statusLabel}
+                          </span>
+                          {dispute.created_at && (
+                            <span className="text-[11px] text-muted">
+                              {formatDateId(dispute.created_at)}
+                            </span>
+                          )}
+                        </div>
+                        {putusanLabel && (
+                          <span className="rounded-pil bg-teh-muda px-2.5 py-0.5 text-xs font-semibold text-teh-tua">
+                            Putusan: {putusanLabel}
+                          </span>
+                        )}
+                      </div>
+                      {dispute.alasan && (
+                        <p className="text-sm font-medium text-tinta">
+                          {dispute.alasan}
+                        </p>
+                      )}
+                      {dispute.catatan_admin && (
+                        <p className="text-xs text-muted">
+                          Catatan admin: {dispute.catatan_admin}
+                        </p>
+                      )}
+
+                      {!!dispute.messages?.length && (
+                        <ul className="space-y-2 border-t border-garis pt-3">
+                          {dispute.messages.map((msg, idx) => (
+                            <li
+                              key={msg.uuid || msg.id || idx}
+                              className="rounded-kontrol border border-garis bg-putih px-3 py-2 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+                                <span className="font-semibold text-tinta">
+                                  {msg.sender_name ||
+                                    msg.sender_role ||
+                                    "Pengguna"}
+                                </span>
+                                {msg.created_at && (
+                                  <span>
+                                    {new Date(msg.created_at).toLocaleString(
+                                      "id-ID",
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 text-tinta">
+                                {msg.pesan || msg.message}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {isDisputeClosed ? (
+                        <p className="border-t border-garis pt-2.5 text-xs font-medium text-muted">
+                          Komplain sudah diputus dan diskusi telah ditutup.
+                        </p>
+                      ) : (
+                        <div className="flex flex-col gap-2 border-t border-garis pt-3 sm:flex-row">
+                          <InputText
+                            value={disputeReplyText[dispute.uuid] || ""}
+                            onChange={(e) =>
+                              setDisputeReplyText((prev) => ({
+                                ...prev,
+                                [dispute.uuid]: e.target.value,
+                              }))
+                            }
+                            placeholder="Tulis balasan untuk koordinator…"
+                            className="w-full flex-1"
+                          />
+                          <Button
+                            type="button"
+                            label="Kirim balasan"
+                            icon="pi pi-send"
+                            size="small"
+                            className="min-h-[44px]"
+                            disabled={
+                              busy ||
+                              !(disputeReplyText[dispute.uuid] || "").trim()
+                            }
+                            onClick={() => void submitDisputeReply(dispute.uuid)}
+                          />
+                        </div>
                       )}
                     </div>
-                    {dispute.alasan && (
-                      <p className="text-sm font-medium text-tinta">
-                        {dispute.alasan}
-                      </p>
-                    )}
-                    {dispute.catatan_admin && (
-                      <p className="text-xs text-muted">
-                        Catatan admin: {dispute.catatan_admin}
-                      </p>
-                    )}
-
-                    {!!dispute.messages?.length && (
-                      <ul className="space-y-2 border-t border-garis pt-3">
-                        {dispute.messages.map((msg, idx) => (
-                          <li
-                            key={msg.uuid || msg.id || idx}
-                            className="rounded-kontrol border border-garis bg-putih px-3 py-2 text-xs"
-                          >
-                            <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-                              <span className="font-semibold text-tinta">
-                                {msg.sender_name || msg.sender_role || "Pengguna"}
-                              </span>
-                              {msg.created_at && (
-                                <span>
-                                  {new Date(msg.created_at).toLocaleString("id-ID")}
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-1 text-tinta">
-                              {msg.pesan || msg.message}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-
-                    <div className="flex flex-col gap-2 border-t border-garis pt-3 sm:flex-row">
-                      <InputText
-                        value={disputeReplyText[dispute.uuid] || ""}
-                        onChange={(e) =>
-                          setDisputeReplyText((prev) => ({
-                            ...prev,
-                            [dispute.uuid]: e.target.value,
-                          }))
-                        }
-                        placeholder="Tulis balasan untuk koordinator…"
-                        className="w-full flex-1"
-                      />
-                      <Button
-                        type="button"
-                        label="Kirim balasan"
-                        icon="pi pi-send"
-                        size="small"
-                        className="min-h-[44px]"
-                        disabled={
-                          busy || !(disputeReplyText[dispute.uuid] || "").trim()
-                        }
-                        onClick={() => void submitDisputeReply(dispute.uuid)}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -2907,84 +3320,527 @@ export const OrderPage: React.FC = () => {
           )}
 
           {(order.status.toLowerCase().includes("diterima") ||
-            order.status.toLowerCase().includes("selesai")) && (
-              <>
-                <form className="form-card space-y-3" onSubmit={submitDispute}>
-                  <h2 className="text-lg font-bold">Ada masalah dengan barang?</h2>
-                  <label className="form-field">
-                    <span>Jelaskan komplain (maksimal 48 jam setelah diterima)</span>
-                    <InputTextarea
-                      className="form-input min-h-28"
-                      required
-                      value={disputeReason}
-                      onChange={(event) => setDisputeReason(event.target.value)}
-                    />
-                  </label>
-                  <Button
-                    type="submit"
-                    label="Kirim komplain"
-                    icon="pi pi-flag"
-                    severity="warning"
-                    outlined
-                    size="small"
-                    disabled={busy}
-                  />
-                </form>
-                {!reviewSubmitted ? (
-                  <form className="form-card space-y-3" onSubmit={submitReview}>
-                    <h2 className="text-lg font-bold">Bagikan pengalamanmu</h2>
-                    <label className="form-field">
-                      <span>Penilaian (1–5)</span>
-                      <Dropdown
-                        className="form-input"
-                        value={itemRating}
-                        options={REVIEW_RATING_OPTIONS}
-                        onChange={(event) =>
-                          setItemRating(Number(event.value))
-                        }
+            order.status.toLowerCase().includes("selesai")) &&
+            (() => {
+              const refIso =
+                ("selesai_pada" in order && order.selesai_pada) ||
+                ("diterima_pada" in order && order.diterima_pada) ||
+                null;
+              const deadlineIso =
+                ("complaint_deadline_at" in order &&
+                  order.complaint_deadline_at) ||
+                (refIso
+                  ? new Date(
+                      new Date(refIso).getTime() + 48 * 3600 * 1000,
+                    ).toISOString()
+                  : null);
+              const deadlineMs = deadlineIso
+                ? new Date(deadlineIso).getTime()
+                : null;
+              const remainingHours =
+                deadlineMs !== null
+                  ? Math.max(
+                      0,
+                      Math.ceil((deadlineMs - Date.now()) / (3600 * 1000)),
+                    )
+                  : null;
+              const canComplainNow =
+                "can_complain" in order && order.can_complain !== undefined
+                  ? Boolean(order.can_complain)
+                  : deadlineMs === null || Date.now() <= deadlineMs;
+
+              return (
+                <>
+                  {canComplainNow ? (
+                    <form
+                      className="form-card space-y-3"
+                      onSubmit={submitDispute}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="text-lg font-bold">
+                          Ada masalah dengan barang?
+                        </h2>
+                        {remainingHours !== null && (
+                          <span className="rounded-pil bg-kunyit-muda px-2.5 py-0.5 text-xs font-semibold text-kunyit-tua">
+                            Sisa waktu komplain: ~{remainingHours} jam
+                          </span>
+                        )}
+                      </div>
+                      <label className="form-field">
+                        <span>
+                          Jelaskan komplain (maksimal 48 jam setelah
+                          diterima/selesai)
+                        </span>
+                        <InputTextarea
+                          className="form-input min-h-28"
+                          required
+                          value={disputeReason}
+                          onChange={(event) =>
+                            setDisputeReason(event.target.value)
+                          }
+                        />
+                      </label>
+                      <Button
+                        type="submit"
+                        label="Kirim komplain"
+                        icon="pi pi-flag"
+                        severity="warning"
+                        outlined
+                        size="small"
+                        disabled={busy}
                       />
-                    </label>
-                    <label className="form-field">
-                      <span>Komentar (opsional)</span>
-                      <InputTextarea
-                        className="form-input min-h-28"
-                        value={reviewText}
-                        onChange={(event) => setReviewText(event.target.value)}
+                    </form>
+                  ) : (
+                    <div className="form-card space-y-1.5 border-garis bg-kertas/70">
+                      <div className="flex items-center gap-2 text-sm font-bold text-tinta">
+                        <i
+                          className="pi pi-clock text-muted"
+                          aria-hidden="true"
+                        />
+                        <span>Batas waktu komplain telah berakhir</span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-muted">
+                        Pengajuan komplain hanya tersedia maksimal 48 jam
+                        setelah pesanan diterima atau selesai
+                        {deadlineIso
+                          ? ` (berakhir pada ${formatDateId(deadlineIso)}).`
+                          : "."}
+                      </p>
+                    </div>
+                  )}
+                  {!reviewSubmitted ? (
+                    <form
+                      className="form-card space-y-3"
+                      onSubmit={submitReview}
+                    >
+                      <h2 className="text-lg font-bold">
+                        Bagikan pengalamanmu
+                      </h2>
+                      <label className="form-field">
+                        <span>Penilaian (1–5)</span>
+                        <Dropdown
+                          className="form-input"
+                          value={itemRating}
+                          options={REVIEW_RATING_OPTIONS}
+                          onChange={(event) =>
+                            setItemRating(Number(event.value))
+                          }
+                        />
+                      </label>
+                      <label className="form-field">
+                        <span>Komentar (opsional)</span>
+                        <InputTextarea
+                          className="form-input min-h-28"
+                          value={reviewText}
+                          onChange={(event) =>
+                            setReviewText(event.target.value)
+                          }
+                        />
+                      </label>
+                      <Button
+                        type="submit"
+                        label="Kirim ulasan"
+                        icon="pi pi-star"
+                        disabled={busy}
                       />
-                    </label>
-                    <Button
-                      type="submit"
-                      label="Kirim ulasan"
-                      icon="pi pi-star"
-                      disabled={busy}
-                    />
-                  </form>
-                ) : (
-                  (() => {
-                    const savedReview = extractOrderReview(order, code);
-                    return (
-                      <Message
-                        severity="success"
-                        className="w-full justify-start"
-                        content={
-                          <div className="space-y-1 text-sm">
-                            <p className="font-semibold">
-                              Ulasan pesanan ini sudah dikirim.
-                              {savedReview?.rating ? ` (${savedReview.rating}/5 ★)` : ""}
-                            </p>
-                            {savedReview?.komentar && (
-                              <p className="text-xs">{savedReview.komentar}</p>
-                            )}
-                          </div>
-                        }
-                      />
-                    );
-                  })()
-                )}
-              </>
-            )}
+                    </form>
+                  ) : (
+                    (() => {
+                      const savedReview = extractOrderReview(order, code);
+                      return (
+                        <Message
+                          severity="success"
+                          className="w-full justify-start"
+                          content={
+                            <div className="space-y-1 text-sm">
+                              <p className="font-semibold">
+                                Ulasan pesanan ini sudah dikirim.
+                                {savedReview?.rating
+                                  ? ` (${savedReview.rating}/5 ★)`
+                                  : ""}
+                              </p>
+                              {savedReview?.komentar && (
+                                <p className="text-xs">
+                                  {savedReview.komentar}
+                                </p>
+                              )}
+                            </div>
+                          }
+                        />
+                      );
+                    })()
+                  )}
+                </>
+              );
+            })()}
         </>
       )}
+
+      {order && (
+        <Dialog
+          visible={invoiceOpen}
+          onHide={() => setInvoiceOpen(false)}
+          header={`Invoice Resmi · INV/${("kode_pesanan" in order && order.kode_pesanan) || order.kode || code}`}
+          style={{ width: "min(96vw, 44rem)" }}
+          modal
+          dismissableMask
+        >
+          <div className="invoice-print-sheet space-y-5 rounded-kartu border border-garis bg-putih p-6 text-sm text-tinta">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-nila/20 pb-4">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/Logo_Barokahinn_whitebg.svg"
+                  alt="Barokahinn"
+                  width={44}
+                  height={44}
+                  className="h-11 w-11 shrink-0 rounded-xl border border-garis bg-putih object-contain p-1"
+                />
+                <div>
+                  <p className="font-display text-xl font-bold tracking-tight text-nila">
+                    Barokahinn
+                  </p>
+                  <p className="text-xs text-muted">
+                    Invoice Resmi Pembelian Barang Kurasi &amp; Kebaikan
+                  </p>
+                </div>
+              </div>
+              <div className="text-right text-xs">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                  Nomor Invoice
+                </p>
+                <p className="font-bold text-tinta tabular-nums">
+                  INV/
+                  {("kode_pesanan" in order && order.kode_pesanan) ||
+                    order.kode ||
+                    code}
+                </p>
+                <p className="mt-1 text-muted">
+                  Selesai:{" "}
+                  {formatDateId(
+                    ("selesai_pada" in order && order.selesai_pada) ||
+                      ("diterima_pada" in order && order.diterima_pada) ||
+                      ("created_at" in order && order.created_at) ||
+                      new Date().toISOString()
+                  )}
+                </p>
+                <span className="mt-1.5 inline-block rounded-pil border border-teh/30 bg-teh-muda px-3 py-0.5 text-[11px] font-bold tracking-wide text-teh-tua">
+                  LUNAS · SELESAI
+                </span>
+              </div>
+            </div>
+
+            <div className="grid gap-3 rounded-kartu border border-garis bg-kertas/60 p-3.5 text-xs sm:grid-cols-3">
+              <div>
+                <p className="font-semibold text-muted">Toko Pengelola</p>
+                <p className="mt-0.5 font-bold text-tinta">
+                  {("store" in order && order.store?.nama) || "Toko Barokahinn"}
+                </p>
+              </div>
+              <div>
+                <p className="font-semibold text-muted">Kode Pesanan</p>
+                <p className="mt-0.5 font-bold tabular-nums text-tinta">
+                  {("kode_pesanan" in order && order.kode_pesanan) ||
+                    order.kode ||
+                    code}
+                </p>
+              </div>
+              <div>
+                <p className="font-semibold text-muted">Metode Serah</p>
+                <p className="mt-0.5 font-bold text-tinta">
+                  {order.serah === "ambil"
+                    ? "Ambil di titik ambil"
+                    : "Kirim ke alamat pembeli"}
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-kartu border border-garis">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-garis bg-kertas/80 text-left text-muted">
+                    <th className="px-3 py-2.5 font-semibold">Barang</th>
+                    <th className="px-3 py-2.5 font-semibold">Jalur</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">Harga</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-garis/70">
+                  {(order.items || []).map((item, idx) => {
+                    const itemTitle = String(
+                      item.judul ||
+                        ("judul_snapshot" in item ? item.judul_snapshot : "") ||
+                        "Barang Barokahinn",
+                    );
+                    const itemPrice = Number(
+                      ("harga_snapshot_idr" in item
+                        ? item.harga_snapshot_idr
+                        : 0) ||
+                        ("harga_idr" in item ? item.harga_idr : 0) ||
+                        ("harga_rupiah" in item ? item.harga_rupiah : 0) ||
+                        ("price_idr" in item ? item.price_idr : 0) ||
+                        0,
+                    );
+                    return (
+                      <tr key={`inv-item-${idx}`}>
+                        <td className="py-2 pr-3 font-medium text-tinta">
+                          {itemTitle}
+                        </td>
+                        <td className="py-2 pr-3 text-muted">
+                          {"jalur_snapshot" in item &&
+                          item.jalur_snapshot === "charity"
+                            ? "Program Charity"
+                            : "Operasional"}
+                        </td>
+                        <td className="py-2 text-right font-semibold tabular-nums text-tinta">
+                          {formatRupiah(itemPrice)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-1.5 border-t border-garis pt-3 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted">Subtotal barang</span>
+                <span className="tabular-nums font-medium">
+                  {formatRupiah(
+                    ("subtotal_idr" in order
+                      ? order.subtotal_idr
+                      : undefined) ??
+                      order.total_idr ??
+                      0,
+                  )}
+                </span>
+              </div>
+              {"ongkir_idr" in order && !!order.ongkir_idr && (
+                <div className="flex justify-between">
+                  <span className="text-muted">Ongkos kirim</span>
+                  <span className="tabular-nums font-medium">
+                    {formatRupiah(order.ongkir_idr)}
+                  </span>
+                </div>
+              )}
+              {"packing_fee_idr" in order && !!order.packing_fee_idr && (
+                <div className="flex justify-between">
+                  <span className="text-muted">Biaya kemas</span>
+                  <span className="tabular-nums font-medium">
+                    {formatRupiah(order.packing_fee_idr)}
+                  </span>
+                </div>
+              )}
+              {"voucher_discount_idr" in order &&
+                !!order.voucher_discount_idr && (
+                  <div className="flex justify-between text-teh-tua">
+                    <span>Diskon voucher</span>
+                    <span className="tabular-nums font-medium">
+                      -{formatRupiah(order.voucher_discount_idr)}
+                    </span>
+                  </div>
+                )}
+              <div className="flex justify-between border-t border-garis pt-2 text-sm font-bold text-tinta">
+                <span>Total Dibayar</span>
+                <span className="tabular-nums text-nila">
+                  {formatRupiah(order.total_idr || 0)}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-kartu border border-garis bg-kertas/40 p-3 text-[11px] leading-relaxed text-muted">
+              Dokumen ini diterbitkan secara elektronik oleh Barokahinn sebagai
+              bukti transaksi sah dan tercatat pada buku besar transparansi dana.
+            </div>
+
+            <div className="no-print flex flex-wrap justify-end gap-2 border-t border-garis pt-3">
+              <Button
+                type="button"
+                label="Tutup"
+                outlined
+                size="small"
+                onClick={() => setInvoiceOpen(false)}
+              />
+              <Button
+                type="button"
+                label="Cetak / Simpan PDF"
+                icon="pi pi-print"
+                size="small"
+                onClick={() => window.print()}
+              />
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {order &&
+        invoiceOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="invoice-print-only hidden print:block">
+            <div className="space-y-5 border border-garis bg-putih p-6 text-sm text-tinta">
+              <div className="flex items-start justify-between gap-4 border-b-2 border-nila/20 pb-4">
+                <div className="flex items-center gap-3">
+                  <img
+                    src="/Logo_Barokahinn_whitebg.svg"
+                    alt="Barokahinn"
+                    width={44}
+                    height={44}
+                    className="h-11 w-11 shrink-0 rounded-xl border border-garis bg-putih object-contain p-1"
+                  />
+                  <div>
+                    <p className="font-display text-xl font-bold tracking-tight text-nila">
+                      Barokahinn
+                    </p>
+                    <p className="text-xs text-muted">
+                      Invoice Resmi Pembelian Barang Kurasi &amp; Kebaikan
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right text-xs">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    Nomor Invoice
+                  </p>
+                  <p className="font-bold tabular-nums text-tinta">
+                    INV/
+                    {("kode_pesanan" in order && order.kode_pesanan) ||
+                      order.kode ||
+                      code}
+                  </p>
+                  <p className="mt-1 text-muted">
+                    Selesai:{" "}
+                    {formatDateId(
+                      ("selesai_pada" in order && order.selesai_pada) ||
+                        ("diterima_pada" in order && order.diterima_pada) ||
+                        ("created_at" in order && order.created_at) ||
+                        new Date().toISOString()
+                    )}
+                  </p>
+                  <span className="mt-1.5 inline-block rounded-pil border border-teh/30 bg-teh-muda px-3 py-0.5 text-[11px] font-bold tracking-wide text-teh-tua">
+                    LUNAS · SELESAI
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 rounded-kartu border border-garis bg-kertas/60 p-3.5 text-xs">
+                <div>
+                  <p className="font-semibold text-muted">Toko Pengelola</p>
+                  <p className="mt-0.5 font-bold text-tinta">
+                    {("store" in order && order.store?.nama) || "Toko Barokahinn"}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-semibold text-muted">Kode Pesanan</p>
+                  <p className="mt-0.5 font-bold tabular-nums text-tinta">
+                    {("kode_pesanan" in order && order.kode_pesanan) ||
+                      order.kode ||
+                      code}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-semibold text-muted">Metode Serah</p>
+                  <p className="mt-0.5 font-bold text-tinta">
+                    {order.serah === "ambil"
+                      ? "Ambil di titik ambil"
+                      : "Kirim ke alamat pembeli"}
+                  </p>
+                </div>
+              </div>
+
+              <table className="w-full border-collapse rounded-kartu border border-garis text-xs">
+                <thead>
+                  <tr className="border-b border-garis bg-kertas/80 text-left text-muted">
+                    <th className="px-3 py-2.5 font-semibold">Barang</th>
+                    <th className="px-3 py-2.5 font-semibold">Jalur</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">Harga</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-garis/70">
+                  {(order.items || []).map((item, idx) => {
+                    const itemTitle = String(
+                      item.judul ||
+                        ("judul_snapshot" in item ? item.judul_snapshot : "") ||
+                        "Barang Barokahinn"
+                    );
+                    const itemPrice = Number(
+                      ("harga_snapshot_idr" in item
+                        ? item.harga_snapshot_idr
+                        : 0) ||
+                        ("harga_idr" in item ? item.harga_idr : 0) ||
+                        ("harga_rupiah" in item ? item.harga_rupiah : 0) ||
+                        ("price_idr" in item ? item.price_idr : 0) ||
+                        0
+                    );
+                    return (
+                      <tr key={`print-inv-item-${idx}`}>
+                        <td className="px-3 py-2 font-medium text-tinta">
+                          {itemTitle}
+                        </td>
+                        <td className="px-3 py-2 text-muted">
+                          {"jalur_snapshot" in item &&
+                          item.jalur_snapshot === "charity"
+                            ? "Program Charity"
+                            : "Operasional"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums text-tinta">
+                          {formatRupiah(itemPrice)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              <div className="space-y-1.5 border-t border-garis pt-3 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-muted">Subtotal barang</span>
+                  <span className="tabular-nums font-medium">
+                    {formatRupiah(
+                      ("subtotal_idr" in order ? order.subtotal_idr : undefined) ??
+                        order.total_idr ??
+                        0
+                    )}
+                  </span>
+                </div>
+                {"ongkir_idr" in order && !!order.ongkir_idr && (
+                  <div className="flex justify-between">
+                    <span className="text-muted">Ongkos kirim</span>
+                    <span className="tabular-nums font-medium">
+                      {formatRupiah(order.ongkir_idr)}
+                    </span>
+                  </div>
+                )}
+                {"packing_fee_idr" in order && !!order.packing_fee_idr && (
+                  <div className="flex justify-between">
+                    <span className="text-muted">Biaya kemas</span>
+                    <span className="tabular-nums font-medium">
+                      {formatRupiah(order.packing_fee_idr)}
+                    </span>
+                  </div>
+                )}
+                {"voucher_discount_idr" in order &&
+                  !!order.voucher_discount_idr && (
+                    <div className="flex justify-between text-teh-tua">
+                      <span>Diskon voucher</span>
+                      <span className="tabular-nums font-medium">
+                        -{formatRupiah(order.voucher_discount_idr)}
+                      </span>
+                    </div>
+                  )}
+                <div className="flex justify-between border-t border-garis pt-2 text-sm font-bold text-tinta">
+                  <span>Total Dibayar</span>
+                  <span className="tabular-nums text-nila">
+                    {formatRupiah(order.total_idr || 0)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-kartu border border-garis bg-kertas/40 p-3 text-[11px] leading-relaxed text-muted">
+                Dokumen ini diterbitkan secara elektronik oleh Barokahinn sebagai
+                bukti transaksi sah dan tercatat pada buku besar transparansi dana.
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       <ConfirmActionDialog
         visible={pendingConfirm !== null}
