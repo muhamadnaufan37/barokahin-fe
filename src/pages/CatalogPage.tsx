@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "primereact/button";
 import { Chip } from "primereact/chip";
+import { Dialog } from "primereact/dialog";
 import { Dropdown } from "primereact/dropdown";
 import { IconField } from "primereact/iconfield";
 import { InputIcon } from "primereact/inputicon";
@@ -10,11 +11,13 @@ import { InputText } from "primereact/inputtext";
 import { Message } from "primereact/message";
 import { Paginator, PaginatorPageChangeEvent } from "primereact/paginator";
 import { Skeleton } from "primereact/skeleton";
+import { showToast } from "../components/AppToast";
 import { ItemCard } from "../components/ItemCard";
 import { useBuyer } from "../context/BuyerContext";
 import { useStorefront } from "../context/StorefrontContext";
 import { publicApi } from "../services/publicApi";
 import {
+  BuyerStockAlert,
   ItemConditionGrade,
   ItemPublicStatus,
   ItemSortOption,
@@ -55,8 +58,14 @@ const CHARITY_OPTIONS = [
 
 export const CatalogPage: React.FC = () => {
   const { categories } = useStorefront();
-  const { selectedRegion } = useBuyer();
+  const { selectedRegion, token } = useBuyer();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [alertModalOpen, setAlertModalOpen] = useState(false);
+  const [alerts, setAlerts] = useState<BuyerStockAlert[]>([]);
+  const [alertKeyword, setAlertKeyword] = useState("");
+  const [alertCategory, setAlertCategory] = useState("");
+  const [alertMaxPrice, setAlertMaxPrice] = useState<number | null>(null);
+  const [alertBusy, setAlertBusy] = useState(false);
 
   const kategori = searchParams.get("kategori") || "";
   const status = searchParams.get("status") || "";
@@ -277,16 +286,37 @@ export const CatalogPage: React.FC = () => {
       data-kategori={pageCategorySlug}
       className="kategori-transition space-y-6"
     >
-      <div className="border-b-2 border-aksen pb-3">
-        <h1 className="font-display text-2xl font-bold text-tinta">
-          {selectedCategoryObj
-            ? `Katalog ${selectedCategoryObj.nama}`
-            : "Katalog barang"}
-        </h1>
-        <p className="mt-1 text-sm text-muted">
-          Barang layak pakai di Bandung Raya yang telah dikurasi admin. Hasil
-          penjualan digunakan untuk mendanai kegiatan.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-aksen pb-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-tinta">
+            {selectedCategoryObj
+              ? `Katalog ${selectedCategoryObj.nama}`
+              : "Katalog barang"}
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            Barang layak pakai di Bandung Raya yang telah dikurasi admin. Hasil
+            penjualan digunakan untuk mendanai kegiatan.
+          </p>
+        </div>
+        <Button
+          type="button"
+          label="Ingatkan Barang Masuk"
+          icon="pi pi-bell"
+          outlined
+          size="small"
+          className="min-h-[42px]"
+          onClick={() => {
+            setAlertKeyword(searchInput || "");
+            setAlertCategory(kategori || "");
+            setAlertModalOpen(true);
+            if (token) {
+              void publicApi
+                .getStockAlerts(token)
+                .then((list) => setAlerts(list))
+                .catch(() => {});
+            }
+          }}
+        />
       </div>
 
       {/* Filter & Search Bar */}
@@ -590,6 +620,158 @@ export const CatalogPage: React.FC = () => {
           className="rounded-kartu border border-garis bg-putih"
         />
       )}
+
+      <Dialog
+        header="Pengingat Barang Masuk (Kabari Saya Jika Ada)"
+        visible={alertModalOpen}
+        onHide={() => setAlertModalOpen(false)}
+        style={{ width: "min(94vw, 32rem)" }}
+        modal
+        dismissableMask
+      >
+        {!token ? (
+          <div className="space-y-3 text-sm">
+            <p className="text-muted">
+              Masuk ke akun pembeli untuk menyimpan pengingat otomatis saat
+              barang incaranmu terbit di katalog (notifikasi lonceng &amp;
+              WhatsApp).
+            </p>
+            <Link to="/masuk?next=%2Fkatalog" className="primary-action">
+              Masuk ke Akun
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-4 text-sm">
+            <p className="text-xs text-muted">
+              Karena barang kurasi umumnya berstok terbatas, kami akan otomatis
+              mengirim notifikasi begitu barang yang cocok diterbitkan Admin.
+            </p>
+            <form
+              className="space-y-3"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!alertCategory && !alertKeyword.trim()) {
+                  showToast({
+                    severity: "warn",
+                    summary: "Lengkapi kriteria",
+                    detail: "Pilih kategori atau isi kata kunci barang.",
+                  });
+                  return;
+                }
+                setAlertBusy(true);
+                try {
+                  const created = await publicApi.createStockAlert(token, {
+                    category_slug: alertCategory || undefined,
+                    keyword: alertKeyword.trim() || undefined,
+                    max_price_idr: alertMaxPrice || undefined,
+                  });
+                  setAlerts((prev) => [created, ...prev]);
+                  setAlertKeyword("");
+                  setAlertMaxPrice(null);
+                  showToast({
+                    severity: "success",
+                    summary: "Pengingat disimpan",
+                    detail: "Kami akan mengabarimu saat barang baru terbit.",
+                  });
+                } catch (err) {
+                  showToast({
+                    severity: "error",
+                    summary: "Gagal menyimpan",
+                    detail: err instanceof Error ? err.message : "Coba lagi.",
+                  });
+                } finally {
+                  setAlertBusy(false);
+                }
+              }}
+            >
+              <div className="form-field">
+                <label htmlFor="alert-cat">Kategori Barang</label>
+                <Dropdown
+                  inputId="alert-cat"
+                  value={alertCategory || null}
+                  options={categoryOptions}
+                  placeholder="Semua kategori"
+                  showClear
+                  onChange={(e) => setAlertCategory(String(e.value ?? ""))}
+                  className="w-full"
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="alert-kw">Kata Kunci Barang</label>
+                <InputText
+                  id="alert-kw"
+                  value={alertKeyword}
+                  onChange={(e) => setAlertKeyword(e.target.value)}
+                  placeholder="Contoh: sepeda anak, powerbank, jaket"
+                  className="w-full"
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="alert-max">Batas Harga Maksimum (Opsional)</label>
+                <InputNumber
+                  inputId="alert-max"
+                  value={alertMaxPrice}
+                  onValueChange={(e) => setAlertMaxPrice(e.value ?? null)}
+                  placeholder="Contoh: 150000"
+                  prefix="Rp "
+                  className="w-full"
+                />
+              </div>
+              <Button
+                type="submit"
+                label={alertBusy ? "Menyimpan..." : "Simpan Pengingat"}
+                icon="pi pi-bell"
+                disabled={alertBusy}
+                size="small"
+              />
+            </form>
+
+            {alerts.length > 0 && (
+              <div className="space-y-2 border-t border-garis pt-3">
+                <p className="text-xs font-bold text-tinta">
+                  Pengingat Aktif Saya ({alerts.length})
+                </p>
+                <ul className="max-h-44 space-y-1.5 overflow-y-auto">
+                  {alerts.map((al) => (
+                    <li
+                      key={al.uuid}
+                      className="flex items-center justify-between gap-2 rounded-kontrol border border-garis bg-kertas px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-tinta">
+                          {al.keyword || al.category?.nama || "Semua barang"}
+                        </p>
+                        <p className="text-[11px] text-muted">
+                          {al.category?.nama ? `${al.category.nama} · ` : ""}
+                          {al.max_price_idr
+                            ? `Maks. ${formatRupiah(al.max_price_idr)}`
+                            : "Tanpa batas harga"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void publicApi
+                            .deleteStockAlert(token, al.uuid)
+                            .then(() =>
+                              setAlerts((prev) =>
+                                prev.filter((x) => x.uuid !== al.uuid),
+                              ),
+                            );
+                        }}
+                        aria-label="Hapus pengingat"
+                        className="cursor-pointer text-bahaya hover:underline"
+                      >
+                        Hapus
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </Dialog>
     </div>
   );
 };

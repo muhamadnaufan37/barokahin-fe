@@ -9,14 +9,18 @@ import {
   BuyerOrderPickup,
   BuyerProfileCompleteness,
   BuyerReviewPayload,
+  BuyerStockAlert,
   CheckoutOrder,
   CheckoutValidation,
   CreateBuyerAddressPayload,
   DonationRequestPayload,
   DonationRequestResult,
+  DropoffStorePoint,
   ImpactReceipt,
   ItemConditionGrade,
+  ItemDiscussionThread,
   ItemPublicStatus,
+  OrderWaybillTracking,
   PaginationMeta,
   ProgramDonatePayload,
   ProgramDonationResult,
@@ -44,6 +48,7 @@ import {
   QrStatusResult,
   ShippingEstimate,
   StaticPageKey,
+  StorefrontNotificationItem,
   VoucherPreviewResult,
 } from "../types";
 
@@ -1419,6 +1424,15 @@ export const publicApi = {
     if (payload.catatan) {
       formData.append("catatan", payload.catatan);
     }
+    if (payload.metode_serah) {
+      formData.append("metode_serah", payload.metode_serah);
+    }
+    if (payload.jadwal_pilihan) {
+      formData.append("jadwal_pilihan", payload.jadwal_pilihan);
+    }
+    if (payload.target_store_uuid) {
+      formData.append("target_store_uuid", payload.target_store_uuid);
+    }
     (payload.fotos || []).slice(0, 3).forEach((file) => {
       formData.append("fotos[]", file);
     });
@@ -1533,5 +1547,124 @@ export const publicApi = {
       },
       API_ROOT
     );
+  },
+
+  /** 5. Pusat Notifikasi In-App */
+  getNotifications(
+    token: string
+  ): Promise<{ unread_count: number; items: StorefrontNotificationItem[] }> {
+    return request<{ unread_count: number; items: StorefrontNotificationItem[] }>(
+      "/notifications",
+      { headers: { Authorization: `Bearer ${token}` } },
+      API_ROOT
+    );
+  },
+
+  markNotificationRead(
+    token: string,
+    uuid: string
+  ): Promise<StorefrontNotificationItem> {
+    return request<StorefrontNotificationItem>(
+      `/notifications/${encodeURIComponent(uuid)}/read`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      API_ROOT
+    );
+  },
+
+  markAllNotificationsRead(
+    token: string
+  ): Promise<{ unread_count: number }> {
+    return request<{ unread_count: number }>(
+      "/notifications/read-all",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      API_ROOT
+    );
+  },
+
+  /** 6. Diskusi / Tanya Jawab Barang (Q&A) */
+  getItemDiscussions(slug: string): Promise<ItemDiscussionThread[]> {
+    return request<ItemDiscussionThread[]>(
+      `/items/${encodeURIComponent(slug)}/discussions`
+    );
+  },
+
+  createItemDiscussion(
+    token: string,
+    itemUuid: string,
+    payload: { pesan: string; parent_uuid?: string }
+  ): Promise<ItemDiscussionThread> {
+    return request<ItemDiscussionThread>(
+      `/items/${encodeURIComponent(itemUuid)}/discussions`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      },
+      BUYER_API_BASE
+    );
+  },
+
+  /** 7. Pengingat Barang Masuk (Stock Alerts) */
+  getStockAlerts(token: string): Promise<BuyerStockAlert[]> {
+    return request<BuyerStockAlert[]>(
+      "/stock-alerts",
+      { headers: { Authorization: `Bearer ${token}` } },
+      BUYER_API_BASE
+    );
+  },
+
+  createStockAlert(
+    token: string,
+    payload: {
+      category_slug?: string;
+      keyword?: string;
+      max_price_idr?: number;
+    }
+  ): Promise<BuyerStockAlert> {
+    return request<BuyerStockAlert>(
+      "/stock-alerts",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      },
+      BUYER_API_BASE
+    );
+  },
+
+  deleteStockAlert(
+    token: string,
+    uuid: string
+  ): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(
+      `/stock-alerts/${encodeURIComponent(uuid)}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      BUYER_API_BASE
+    );
+  },
+
+  /** 8. Lacak Resi Kurir (RajaOngkir + Timeline) & Titik Drop-Off Donasi */
+  getOrderTracking(
+    token: string,
+    kode: string
+  ): Promise<OrderWaybillTracking> {
+    return request<OrderWaybillTracking>(
+      `/orders/${encodeURIComponent(kode)}/tracking`,
+      { headers: { Authorization: `Bearer ${token}` } },
+      BUYER_API_BASE
+    );
+  },
+
+  getDropoffStores(): Promise<DropoffStorePoint[]> {
+    return request<DropoffStorePoint[]>("/dropoff-stores");
   },
 };

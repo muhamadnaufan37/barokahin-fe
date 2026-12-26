@@ -627,6 +627,9 @@ export interface DonationRequestPayload {
   alamat_singkat: string;
   perkiraan_jumlah?: number;
   catatan?: string;
+  metode_serah?: "jemput" | "antar_sendiri";
+  jadwal_pilihan?: string;
+  target_store_uuid?: string;
 }
 
 export interface DonationRequestCoordinator {
@@ -655,6 +658,27 @@ export interface DonationRequestWilayah {
   full_name?: string | null;
 }
 
+export interface DonorImpactTraceItem {
+  kode_barang: string;
+  judul: string;
+  slug?: string | null;
+  status: string;
+  jalur?: string;
+  price_idr: number;
+  dana_kebaikan_idr: number;
+  program_judul?: string | null;
+}
+
+export interface DonorImpactTrace {
+  linked_to_donor: boolean;
+  total_barang_dikurasi: number;
+  total_barang_terbit: number;
+  total_barang_terjual: number;
+  total_nilai_terjual_idr: number;
+  total_dana_kebaikan_idr: number;
+  items: DonorImpactTraceItem[];
+}
+
 export interface DonationRequestResult {
   kode_pengajuan: string;
   kode_barang?: string;
@@ -665,8 +689,82 @@ export interface DonationRequestResult {
   wilayah?: string | DonationRequestWilayah | null;
   wilayah_lengkap?: string | null;
   perkiraan_jumlah?: number;
+  metode_serah?: "jemput" | "antar_sendiri" | string;
+  jadwal_pilihan?: string | null;
   koordinator_wilayah?: DonationRequestCoordinator | null;
+  jejak_kebaikan?: DonorImpactTrace | null;
   created_at?: string;
+}
+
+export interface StorefrontNotificationItem {
+  uuid: string;
+  tipe: string;
+  judul: string;
+  pesan: string;
+  action_url?: string | null;
+  wa_sent?: boolean;
+  read_at?: string | null;
+  created_at?: string;
+}
+
+export interface ItemDiscussionReply {
+  uuid: string;
+  sender_role: "pembeli" | "koordinator" | "admin" | string;
+  sender_name: string;
+  pesan: string;
+  created_at?: string;
+}
+
+export interface ItemDiscussionThread {
+  uuid: string;
+  sender_role: "pembeli" | "koordinator" | "admin" | string;
+  sender_name: string;
+  pesan: string;
+  created_at?: string;
+  replies?: ItemDiscussionReply[];
+}
+
+export interface BuyerStockAlert {
+  uuid: string;
+  keyword?: string | null;
+  max_price_idr?: number | null;
+  is_active: boolean;
+  last_triggered_at?: string | null;
+  created_at?: string;
+  category?: {
+    uuid?: string;
+    kode?: string;
+    nama: string;
+    slug: string;
+  } | null;
+}
+
+export interface OrderWaybillTracking {
+  kode_pesanan: string;
+  order_status: string;
+  provider: "rajaongkir" | "internal_timeline" | string;
+  rajaongkir_configured?: boolean;
+  kurir?: string | null;
+  courier_code?: string | null;
+  resi?: string | null;
+  delivery_status?: string | null;
+  external_tracking_url?: string | null;
+  manifest: Array<{
+    title: string;
+    city?: string;
+    timestamp?: string | null;
+  }>;
+}
+
+export interface DropoffStorePoint {
+  uuid: string;
+  nama: string;
+  slug: string;
+  area_publik?: string | null;
+  patokan?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  maps_url?: string | null;
 }
 
 export interface ProgramDonatePayload {

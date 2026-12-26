@@ -7,9 +7,11 @@ import { Message } from "primereact/message";
 import { Tag } from "primereact/tag";
 import { AdministrativeRegionPicker } from "../components/AdministrativeRegionPicker";
 import { showToast } from "../components/AppToast";
+import { useBuyer } from "../context/BuyerContext";
 import { ApiClientError, createIdempotencyKey, publicApi, resolveMediaUrl } from "../services/publicApi";
-import { DonationRequestResult } from "../types";
+import { DonationRequestResult, DropoffStorePoint } from "../types";
 import { downloadDonationReceiptPdf } from "../utils/donationPdf";
+import { formatRupiah } from "../utils/format";
 
 const MAX_FOTOS = 3;
 const MAX_FOTO_BYTES = 5 * 1024 * 1024;
@@ -76,10 +78,13 @@ const formatWilayahLabel = (
 
 export const DonationPage: React.FC = () => {
   const navigate = useNavigate();
+  const { buyerUser } = useBuyer();
   const [activeTab, setActiveTab] = useState<"ajukan" | "lacak">("ajukan");
 
-  const [namaDonatur, setNamaDonatur] = useState("");
-  const [noHp, setNoHp] = useState("");
+  const [namaDonatur, setNamaDonatur] = useState(
+    () => buyerUser?.nama_lengkap || "",
+  );
+  const [noHp, setNoHp] = useState(() => buyerUser?.phone || "");
   const [ringkasanBarang, setRingkasanBarang] = useState("");
   const [fotos, setFotos] = useState<File[]>([]);
   const [fotoPreviews, setFotoPreviews] = useState<string[]>([]);
@@ -87,6 +92,12 @@ export const DonationPage: React.FC = () => {
   const [alamatSingkat, setAlamatSingkat] = useState("");
   const [perkiraanJumlah, setPerkiraanJumlah] = useState<number>(1);
   const [catatan, setCatatan] = useState("");
+  const [metodeSerah, setMetodeSerah] = useState<"jemput" | "antar_sendiri">(
+    "jemput",
+  );
+  const [jadwalPilihan, setJadwalPilihan] = useState("Sabtu Pagi (08:00-11:00)");
+  const [targetStoreUuid, setTargetStoreUuid] = useState("");
+  const [dropoffStores, setDropoffStores] = useState<DropoffStorePoint[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -102,6 +113,12 @@ export const DonationPage: React.FC = () => {
 
   useEffect(() => {
     document.title = "Ajukan Donasi Barang · Barokahinn";
+    publicApi
+      .getDropoffStores()
+      .then((list) => setDropoffStores(list))
+      .catch(() => {
+        // Titik toko drop-off opsional
+      });
   }, []);
 
   useEffect(() => {
@@ -212,6 +229,12 @@ export const DonationPage: React.FC = () => {
           alamat_singkat: alamatSingkat.trim(),
           perkiraan_jumlah: perkiraanJumlah || 1,
           catatan: catatan.trim() || undefined,
+          metode_serah: metodeSerah,
+          jadwal_pilihan: jadwalPilihan || undefined,
+          target_store_uuid:
+            metodeSerah === "antar_sendiri" && targetStoreUuid
+              ? targetStoreUuid
+              : undefined,
         },
         createIdempotencyKey()
       );
@@ -493,6 +516,29 @@ export const DonationPage: React.FC = () => {
               />
             )}
 
+            {(buyerUser?.nama_lengkap || buyerUser?.phone) &&
+              (!namaDonatur || !noHp) && (
+                <div className="flex items-center justify-between gap-2 rounded-kontrol border border-nila/25 bg-nila-muda/40 px-3 py-2 text-xs">
+                  <span className="text-tinta">
+                    Gunakan nama &amp; nomor HP dari profil akun Anda?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (buyerUser?.nama_lengkap) {
+                        setNamaDonatur(buyerUser.nama_lengkap);
+                      }
+                      if (buyerUser?.phone) {
+                        setNoHp(buyerUser.phone);
+                      }
+                    }}
+                    className="cursor-pointer rounded-pil bg-nila px-3 py-1 font-semibold text-putih hover:bg-nila-tua"
+                  >
+                    Isi otomatis
+                  </button>
+                </div>
+              )}
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="form-field">
                 <label htmlFor="donasi-nama">
@@ -536,6 +582,31 @@ export const DonationPage: React.FC = () => {
               <label htmlFor="donasi-ringkasan">
                 Ringkasan Barang <span className="text-bahaya">*</span>
               </label>
+              <div className="mb-1.5 flex flex-wrap gap-1.5">
+                {[
+                  "Pakaian layak pakai",
+                  "Elektronik & gawai berfungsi",
+                  "Buku & perlengkapan sekolah",
+                  "Perabot & perlengkapan rumah",
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() =>
+                      setRingkasanBarang((prev) =>
+                        prev.trim()
+                          ? prev.includes(preset)
+                            ? prev
+                            : `${prev.trim()}, ${preset}`
+                          : preset,
+                      )
+                    }
+                    className="cursor-pointer rounded-pil border border-garis bg-kertas px-2.5 py-1 text-[11px] font-semibold text-tinta transition-colors hover:border-nila hover:bg-nila-muda hover:text-nila"
+                  >
+                    + {preset}
+                  </button>
+                ))}
+              </div>
               <InputText
                 id="donasi-ringkasan"
                 value={ringkasanBarang}
@@ -613,6 +684,126 @@ export const DonationPage: React.FC = () => {
               )}
             </div>
 
+            {/* Pilihan Metode Serah: Jemput Koordinator vs Antar Sendiri (Drop-Off) */}
+            <div className="space-y-3 rounded-kartu border border-garis bg-kertas/55 p-4">
+              <p className="text-sm font-bold text-tinta">
+                Cara Penyerahan Barang Donasi
+              </p>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {[
+                  {
+                    value: "jemput" as const,
+                    title: "Dijemput Koordinator",
+                    desc: "Koordinator terdekat datang menjemput ke alamat Anda",
+                    icon: "pi pi-truck",
+                  },
+                  {
+                    value: "antar_sendiri" as const,
+                    title: "Antar Sendiri (Drop-Off)",
+                    desc: "Antar langsung ke titik toko koordinator terdekat",
+                    icon: "pi pi-map-marker",
+                  },
+                ].map((opt) => {
+                  const active = metodeSerah === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setMetodeSerah(opt.value)}
+                      className={`flex cursor-pointer items-start gap-3 rounded-kartu border p-3 text-left transition-colors ${
+                        active
+                          ? "border-2 border-nila bg-putih"
+                          : "border-garis bg-putih/70 hover:border-nila/50"
+                      }`}
+                    >
+                      <i
+                        className={`${opt.icon} mt-0.5 text-base text-nila`}
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <p className="text-xs font-bold text-tinta">
+                          {opt.title}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted">
+                          {opt.desc}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-tinta">
+                  {metodeSerah === "jemput"
+                    ? "Preferensi Waktu Penjemputan"
+                    : "Rencana Waktu Pengantaran"}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    "Sabtu Pagi (08:00-11:00)",
+                    "Minggu Pagi (08:00-11:00)",
+                    "Hari Kerja Siang (12:00-15:00)",
+                    "Hari Kerja Sore (15:30-17:30)",
+                  ].map((slot) => (
+                    <button
+                      key={slot}
+                      type="button"
+                      onClick={() => setJadwalPilihan(slot)}
+                      className={`cursor-pointer rounded-pil border px-3 py-1 text-xs font-semibold transition-colors ${
+                        jadwalPilihan === slot
+                          ? "border-nila bg-nila text-putih"
+                          : "border-garis bg-putih text-tinta hover:border-nila"
+                      }`}
+                    >
+                      {slot}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {metodeSerah === "antar_sendiri" && dropoffStores.length > 0 && (
+                <div className="space-y-2 border-t border-garis pt-3">
+                  <p className="text-xs font-semibold text-tinta">
+                    Pilih Titik Toko Tujuan Drop-Off:
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {dropoffStores.map((st) => {
+                      const selected = targetStoreUuid === st.uuid;
+                      return (
+                        <div
+                          key={st.uuid}
+                          onClick={() => setTargetStoreUuid(st.uuid)}
+                          className={`cursor-pointer rounded-kartu border p-3 text-xs transition-colors ${
+                            selected
+                              ? "border-2 border-teh bg-teh-muda/35"
+                              : "border-garis bg-putih hover:border-teh"
+                          }`}
+                        >
+                          <p className="font-bold text-tinta">{st.nama}</p>
+                          {st.area_publik && (
+                            <p className="mt-0.5 text-muted">{st.area_publik}</p>
+                          )}
+                          {st.maps_url && (
+                            <a
+                              href={st.maps_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-1.5 inline-flex items-center gap-1 font-semibold text-nila hover:underline"
+                            >
+                              <i className="pi pi-external-link text-[10px]" aria-hidden="true" />
+                              <span>Lihat di Google Maps</span>
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="space-y-1">
               <AdministrativeRegionPicker
                 value={regionCodes}
@@ -643,6 +834,29 @@ export const DonationPage: React.FC = () => {
                 </small>
               )}
             </div>
+
+            {(buyerUser?.nama_lengkap || buyerUser?.phone) &&
+              (!namaDonatur || !noHp) && (
+                <div className="flex items-center justify-between gap-2 rounded-kontrol border border-nila/25 bg-nila-muda/40 px-3 py-2 text-xs">
+                  <span className="text-tinta">
+                    Gunakan nama &amp; nomor HP dari profil akun Anda?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (buyerUser?.nama_lengkap) {
+                        setNamaDonatur(buyerUser.nama_lengkap);
+                      }
+                      if (buyerUser?.phone) {
+                        setNoHp(buyerUser.phone);
+                      }
+                    }}
+                    className="cursor-pointer rounded-pil bg-nila px-3 py-1 font-semibold text-putih hover:bg-nila-tua"
+                  >
+                    Isi otomatis
+                  </button>
+                </div>
+              )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="form-field">
@@ -849,6 +1063,97 @@ export const DonationPage: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {trackedResult.jejak_kebaikan && (
+                <div className="space-y-3 rounded-kartu border border-teh bg-teh-muda/35 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-teh-tua">
+                        Jejak Kebaikan Barang Donasi Anda
+                      </p>
+                      <p className="text-xs text-muted">
+                        Transparansi perjalanan barang donasi hingga menjadi dana
+                        kegiatan sosial.
+                      </p>
+                    </div>
+                    {trackedResult.jejak_kebaikan.total_dana_kebaikan_idr > 0 && (
+                      <span className="tabular-nums rounded-pil bg-teh px-3 py-1 text-xs font-bold text-putih">
+                        Dana Kebaikan:{" "}
+                        {formatRupiah(
+                          trackedResult.jejak_kebaikan.total_dana_kebaikan_idr,
+                        )}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="rounded-kontrol bg-putih p-2.5">
+                      <p className="tabular-nums text-base font-bold text-tinta">
+                        {trackedResult.jejak_kebaikan.total_barang_dikurasi}
+                      </p>
+                      <p className="text-[11px] text-muted">Dikurasi</p>
+                    </div>
+                    <div className="rounded-kontrol bg-putih p-2.5">
+                      <p className="tabular-nums text-base font-bold text-nila">
+                        {trackedResult.jejak_kebaikan.total_barang_terbit}
+                      </p>
+                      <p className="text-[11px] text-muted">Tayang Etalase</p>
+                    </div>
+                    <div className="rounded-kontrol bg-putih p-2.5">
+                      <p className="tabular-nums text-base font-bold text-teh-tua">
+                        {trackedResult.jejak_kebaikan.total_barang_terjual}
+                      </p>
+                      <p className="text-[11px] text-muted">Terjual</p>
+                    </div>
+                  </div>
+
+                  {trackedResult.jejak_kebaikan.items.length > 0 ? (
+                    <ul className="space-y-1.5 text-xs">
+                      {trackedResult.jejak_kebaikan.items.map((it) => (
+                        <li
+                          key={it.kode_barang}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-kontrol border border-garis bg-putih px-3 py-2"
+                        >
+                          <div>
+                            {it.slug ? (
+                              <Link
+                                to={`/barang/${encodeURIComponent(it.slug)}`}
+                                className="font-bold text-nila hover:underline"
+                              >
+                                {it.judul}
+                              </Link>
+                            ) : (
+                              <span className="font-bold text-tinta">
+                                {it.judul}
+                              </span>
+                            )}
+                            <span className="ml-2 rounded-pil bg-kertas px-2 py-0.5 text-[10px] font-semibold uppercase text-muted">
+                              {it.status}
+                            </span>
+                          </div>
+                          <div className="text-right tabular-nums">
+                            {it.status === "terjual" ? (
+                              <strong className="text-teh-tua">
+                                +{formatRupiah(it.dana_kebaikan_idr)} ke sosial
+                              </strong>
+                            ) : it.price_idr > 0 ? (
+                              <span className="text-muted">
+                                {formatRupiah(it.price_idr)}
+                              </span>
+                            ) : null}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-muted">
+                      {trackedResult.jejak_kebaikan.linked_to_donor
+                        ? "Barang donasi Anda sedang dalam tahap pemeriksaan & pemotretan oleh Koordinator."
+                        : "Rincian barang kurasi akan muncul otomatis setelah barang dijemput/diterima oleh Koordinator."}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </section>

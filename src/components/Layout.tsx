@@ -5,9 +5,10 @@ import { Dialog } from "primereact/dialog";
 import { useBuyer } from "../context/BuyerContext";
 import { useStorefront } from "../context/StorefrontContext";
 import { useHideOnScroll } from "../hooks/useHideOnScroll";
-import { PublicRegion } from "../types";
+import { publicApi } from "../services/publicApi";
+import { PublicRegion, StorefrontNotificationItem } from "../types";
 import { getCategoryMeta } from "../utils/category";
-import { buildWhatsAppLink } from "../utils/format";
+import { buildWhatsAppLink, formatDateId } from "../utils/format";
 import { BottomTabs } from "./BottomTabs";
 import { CommandPalette } from "./CommandPalette";
 import { RegionPicker } from "./RegionPicker";
@@ -29,6 +30,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const [scrolled, setScrolled] = useState(false);
   const [megaOpen, setMegaOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifs, setNotifs] = useState<StorefrontNotificationItem[]>([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const notifWrapRef = useRef<HTMLDivElement>(null);
+  const mobileNotifWrapRef = useRef<HTMLDivElement>(null);
   const [regionModalOpen, setRegionModalOpen] = useState(false);
   const [draftRegion, setDraftRegion] = useState<PublicRegion | null>(null);
   const [draftRegionPath, setDraftRegionPath] = useState<string[]>(
@@ -66,6 +72,33 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   );
 
   useEffect(() => {
+    if (!token) {
+      setNotifs([]);
+      setUnreadNotifCount(0);
+      return;
+    }
+    let active = true;
+    const loadNotifs = () => {
+      publicApi
+        .getNotifications(token)
+        .then((res) => {
+          if (!active) return;
+          setNotifs(res.items || []);
+          setUnreadNotifCount(res.unread_count || 0);
+        })
+        .catch(() => {
+          // Abaikan error polling notifikasi
+        });
+    };
+    loadNotifs();
+    const timer = window.setInterval(loadNotifs, 35000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [token]);
+
+  useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -88,14 +121,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         if (accountMenuOpen) {
           setAccountMenuOpen(false);
         }
+        if (notifOpen) {
+          setNotifOpen(false);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [megaOpen, accountMenuOpen, paletteOpen]);
+  }, [megaOpen, accountMenuOpen, paletteOpen, notifOpen]);
 
   useEffect(() => {
-    if (!megaOpen && !accountMenuOpen) return;
+    if (!megaOpen && !accountMenuOpen && !notifOpen) return;
     const onClickOutside = (e: MouseEvent) => {
       if (
         megaOpen &&
@@ -111,10 +147,21 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       ) {
         setAccountMenuOpen(false);
       }
+      if (
+        notifOpen &&
+        !(
+          (notifWrapRef.current &&
+            notifWrapRef.current.contains(e.target as Node)) ||
+          (mobileNotifWrapRef.current &&
+            mobileNotifWrapRef.current.contains(e.target as Node))
+        )
+      ) {
+        setNotifOpen(false);
+      }
     };
     document.addEventListener("mousedown", onClickOutside);
     return () => document.removeEventListener("mousedown", onClickOutside);
-  }, [megaOpen, accountMenuOpen]);
+  }, [megaOpen, accountMenuOpen, notifOpen]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,6 +169,88 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     setMegaOpen(false);
     navigate(q ? `/katalog?q=${encodeURIComponent(q)}` : "/katalog");
   };
+
+  const renderNotifPopover = () => (
+    <div
+      role="dialog"
+      aria-label="Pusat Notifikasi"
+      className="absolute right-0 top-[calc(100%+10px)] z-50 w-80 max-w-[92vw] overflow-hidden rounded-pop border border-garis bg-putih shadow-float sm:w-96"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-garis px-4 py-3">
+        <span className="text-sm font-bold text-tinta">Notifikasi</span>
+        {unreadNotifCount > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              if (!token) return;
+              void publicApi.markAllNotificationsRead(token).then(() => {
+                setUnreadNotifCount(0);
+                setNotifs((prev) =>
+                  prev.map((n) => ({
+                    ...n,
+                    read_at: n.read_at || new Date().toISOString(),
+                  })),
+                );
+              });
+            }}
+            className="cursor-pointer text-xs font-semibold text-nila hover:underline"
+          >
+            Tandai semua dibaca
+          </button>
+        )}
+      </div>
+      <div className="max-h-80 divide-y divide-garis overflow-y-auto">
+        {notifs.length === 0 ? (
+          <p className="px-4 py-8 text-center text-xs text-muted">
+            Belum ada notifikasi baru.
+          </p>
+        ) : (
+          notifs.map((n) => {
+            const unread = !n.read_at;
+            return (
+              <button
+                key={n.uuid}
+                type="button"
+                onClick={() => {
+                  if (unread && token) {
+                    void publicApi.markNotificationRead(token, n.uuid);
+                    setUnreadNotifCount((c) => Math.max(0, c - 1));
+                    setNotifs((prev) =>
+                      prev.map((x) =>
+                        x.uuid === n.uuid
+                          ? { ...x, read_at: new Date().toISOString() }
+                          : x,
+                      ),
+                    );
+                  }
+                  setNotifOpen(false);
+                  if (n.action_url && n.action_url.startsWith("/")) {
+                    navigate(n.action_url);
+                  }
+                }}
+                className={`block w-full cursor-pointer px-4 py-3 text-left transition-colors hover:bg-kertas ${
+                  unread ? "bg-nila-muda/35" : "bg-putih"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-xs font-bold text-tinta">{n.judul}</p>
+                  {unread && (
+                    <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-nila" />
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                  {n.pesan}
+                </p>
+                <p className="mt-1 text-[11px] text-muted">
+                  {formatDateId(n.created_at)}
+                </p>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div className="flex min-h-screen flex-col bg-kertas text-tinta">
@@ -280,8 +409,29 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </button>
           </form>
 
-          {/* 5 & 6. Keranjang (hanya ikon) + Akun / Masuk & Daftar */}
+          {/* 5 & 6. Notifikasi + Keranjang (hanya ikon) + Akun / Masuk & Daftar */}
           <div className="flex shrink-0 items-center gap-2">
+            {token && (
+              <div ref={notifWrapRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen((prev) => !prev)}
+                  aria-expanded={notifOpen}
+                  aria-label={`Notifikasi (${unreadNotifCount} belum dibaca)`}
+                  className="relative inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1 rounded-pil border border-garis bg-putih px-3 text-sm font-semibold text-tinta transition-colors hover:border-nila hover:bg-nila-muda hover:text-nila"
+                >
+                  <i className="pi pi-bell text-base" aria-hidden="true" />
+                  {unreadNotifCount > 0 && (
+                    <span className="tabular-nums min-w-[18px] rounded-pil bg-bata px-1.5 py-0.5 text-center text-[10px] font-bold leading-4 text-putih">
+                      {unreadNotifCount}
+                    </span>
+                  )}
+                </button>
+
+                {notifOpen && renderNotifPopover()}
+              </div>
+            )}
+
             <Link
               to="/keranjang"
               aria-label={`Keranjang belanja, ${cart.length} barang`}
@@ -416,7 +566,25 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </Link>
 
             <div className="flex items-center gap-1.5">
-              {!token && (
+              {token ? (
+                <div ref={mobileNotifWrapRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setNotifOpen((prev) => !prev)}
+                    aria-expanded={notifOpen}
+                    aria-label={`Notifikasi (${unreadNotifCount} belum dibaca)`}
+                    className="relative inline-flex min-h-[38px] min-w-[38px] cursor-pointer items-center justify-center rounded-pil border border-garis bg-putih px-2 text-xs font-semibold text-tinta hover:border-nila hover:text-nila"
+                  >
+                    <i className="pi pi-bell text-sm" aria-hidden="true" />
+                    {unreadNotifCount > 0 && (
+                      <span className="tabular-nums -mr-0.5 ml-1 min-w-[16px] rounded-pil bg-bata px-1 py-0.5 text-center text-[10px] font-bold leading-none text-putih">
+                        {unreadNotifCount}
+                      </span>
+                    )}
+                  </button>
+                  {notifOpen && renderNotifPopover()}
+                </div>
+              ) : (
                 <Link
                   to="/masuk"
                   className="inline-flex min-h-[36px] items-center gap-1 rounded-pil bg-nila px-3 py-1 text-xs font-semibold text-putih"

@@ -30,6 +30,7 @@ import {
   CheckoutOrder,
   CheckoutValidation,
   ImpactReceipt,
+  OrderWaybillTracking,
   PaymentInstruction,
   PublicVoucher,
 } from "../types";
@@ -162,41 +163,85 @@ export const CartPage: React.FC = () => {
         setelah konfirmasi pesanan.
       </p>
 
+      {groups.length > 1 && (
+        <div className="rounded-kartu border border-nila/30 bg-nila-muda/45 p-4 text-sm text-tinta">
+          <p className="font-bold text-nila-tua">
+            Keranjangmu berisi barang dari {groups.length} toko berbeda
+          </p>
+          <p className="mt-0.5 text-xs text-muted">
+            Setiap pesanan diproses per toko agar ongkir akurat. Pilih toko yang
+            ingin di-checkout lebih dulu; barang dari toko lain tetap tersimpan
+            aman di keranjang.
+          </p>
+        </div>
+      )}
+
       <div className="space-y-4">
-        {groups.map(([store, items]) => (
-          <section className="form-card" key={store}>
-            <h2 className="text-sm font-bold text-tinta">{store}</h2>
-            <ul className="mt-3 divide-y divide-garis">
-              {items.map((item) => (
-                <li
-                  className="flex items-center justify-between gap-4 py-4"
-                  key={item.uuid}
-                >
-                  <div className="min-w-0">
-                    <Link
-                      className="font-semibold text-tinta hover:underline"
-                      to={`/barang/${item.slug}`}
-                    >
-                      {item.judul}
-                    </Link>
-                    <p className="mt-1 text-sm text-muted">
-                      {formatRupiah(item.harga_rupiah)}
-                    </p>
-                  </div>
-                  <Button
+        {groups.map(([store, items]) => {
+          const storeSubtotal = items.reduce((s, it) => s + it.harga_rupiah, 0);
+          return (
+            <section className="form-card" key={store}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-tinta">{store}</h2>
+                <span className="tabular-nums text-xs font-semibold text-muted">
+                  {items.length} barang · {formatRupiah(storeSubtotal)}
+                </span>
+              </div>
+              <ul className="mt-3 divide-y divide-garis">
+                {items.map((item) => (
+                  <li
+                    className="flex items-center justify-between gap-4 py-4"
+                    key={item.uuid}
+                  >
+                    <div className="min-w-0">
+                      <Link
+                        className="font-semibold text-tinta hover:underline"
+                        to={`/barang/${item.slug}`}
+                      >
+                        {item.judul}
+                      </Link>
+                      <p className="mt-1 text-sm text-muted">
+                        {formatRupiah(item.harga_rupiah)}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      label="Hapus"
+                      icon="pi pi-trash"
+                      severity="danger"
+                      text
+                      size="small"
+                      onClick={() => removeFromCart(item.uuid)}
+                    />
+                  </li>
+                ))}
+              </ul>
+              {groups.length > 1 && (
+                <div className="mt-3 border-t border-garis pt-3">
+                  <button
                     type="button"
-                    label="Hapus"
-                    icon="pi pi-trash"
-                    severity="danger"
-                    text
-                    size="small"
-                    onClick={() => removeFromCart(item.uuid)}
-                  />
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+                    className="btn-cta w-full text-xs"
+                    onClick={() => {
+                      const target = `/checkout?store=${encodeURIComponent(store)}`;
+                      navigate(
+                        token
+                          ? target
+                          : `/masuk?next=${encodeURIComponent(target)}`,
+                      );
+                    }}
+                  >
+                    <i className="pi pi-shopping-bag text-xs" aria-hidden="true" />
+                    <span>
+                      {token
+                        ? `Checkout ${store} (${formatRupiah(storeSubtotal)})`
+                        : `Masuk untuk checkout ${store}`}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </section>
+          );
+        })}
       </div>
 
       <section className="form-card">
@@ -240,13 +285,44 @@ export const CheckoutPage: React.FC = () => {
   const {
     token,
     cart,
-    clearCart,
+    removeFromCart,
     recordOrder,
     addressWarningReviews,
     setAddressWarningReview,
   } = useBuyer();
   const navigate = useNavigate();
-  const hasPickupOnlyItem = cart.some((item) => item.pickup_only);
+  const location = useLocation();
+  const storeGroups = useMemo(() => {
+    const grouped = new Map<string, typeof cart>();
+    cart.forEach((item) => {
+      grouped.set(item.toko_nama, [...(grouped.get(item.toko_nama) || []), item]);
+    });
+    return [...grouped.entries()];
+  }, [cart]);
+  const initialStoreParam = useMemo(
+    () => new URLSearchParams(location.search).get("store") || "",
+    [location.search],
+  );
+  const [selectedStore, setSelectedStore] = useState<string>(
+    initialStoreParam || storeGroups[0]?.[0] || "",
+  );
+  useEffect(() => {
+    if (
+      storeGroups.length > 0 &&
+      !storeGroups.some(([name]) => name === selectedStore)
+    ) {
+      setSelectedStore(storeGroups[0][0]);
+    }
+  }, [storeGroups, selectedStore]);
+  const activeCart = useMemo(() => {
+    if (storeGroups.length <= 1) return cart;
+    return (
+      storeGroups.find(([name]) => name === selectedStore)?.[1] ||
+      storeGroups[0]?.[1] ||
+      cart
+    );
+  }, [cart, storeGroups, selectedStore]);
+  const hasPickupOnlyItem = activeCart.some((item) => item.pickup_only);
   const [handover, setHandover] = useState<"ambil" | "kirim">(
     hasPickupOnlyItem ? "ambil" : "kirim",
   );
@@ -391,7 +467,7 @@ export const CheckoutPage: React.FC = () => {
     confirmKey.current = null;
     try {
       const result = await publicApi.validateBuyerCheckout(token, {
-        item_uuids: cart.map((item) => item.uuid),
+        item_uuids: activeCart.map((item) => item.uuid),
         serah: handover,
         ...(handover === "kirim" ? { address_uuid: addressUuid } : {}),
         ...(appliedVoucher ? { voucher_code: appliedVoucher } : {}),
@@ -454,7 +530,7 @@ export const CheckoutPage: React.FC = () => {
     setConfirmed(false);
     try {
       const result = await publicApi.validateBuyerCheckout(token, {
-        item_uuids: cart.map((item) => item.uuid),
+        item_uuids: activeCart.map((item) => item.uuid),
         serah: handover,
         ...(handover === "kirim" ? { address_uuid: addressUuid } : {}),
         ...(appliedVoucher ? { voucher_code: appliedVoucher } : {}),
@@ -486,7 +562,7 @@ export const CheckoutPage: React.FC = () => {
     try {
       const preview = await publicApi.previewBuyerVoucher(token, {
         voucher_code: trimmed,
-        item_uuids: cart.map((item) => item.uuid),
+        item_uuids: activeCart.map((item) => item.uuid),
         serah: handover,
         ...(handover === "kirim" ? { address_uuid: addressUuid } : {}),
       });
@@ -498,7 +574,7 @@ export const CheckoutPage: React.FC = () => {
       );
       if (quote) {
         const refreshed = await publicApi.validateBuyerCheckout(token, {
-          item_uuids: cart.map((item) => item.uuid),
+          item_uuids: activeCart.map((item) => item.uuid),
           serah: handover,
           ...(handover === "kirim" ? { address_uuid: addressUuid } : {}),
           voucher_code: preview.voucher_code || trimmed,
@@ -528,7 +604,7 @@ export const CheckoutPage: React.FC = () => {
       const order: CheckoutOrder = await publicApi.confirmBuyerCheckout(
         token,
         {
-          item_uuids: cart.map((item) => item.uuid),
+          item_uuids: activeCart.map((item) => item.uuid),
           serah: handover,
           ...(handover === "kirim" ? { address_uuid: addressUuid } : {}),
           ...(appliedVoucher ? { voucher_code: appliedVoucher } : {}),
@@ -539,7 +615,7 @@ export const CheckoutPage: React.FC = () => {
       );
       const code = order.kode || order.kode_pesanan || order.uuid;
       recordOrder(code);
-      clearCart();
+      activeCart.forEach((it) => removeFromCart(it.uuid));
       navigate(`/pesanan/${encodeURIComponent(code)}`, {
         replace: true,
         state: { order },
@@ -579,6 +655,35 @@ export const CheckoutPage: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (
+      loading ||
+      busy ||
+      quote ||
+      error ||
+      !token ||
+      !activeCart.length ||
+      !completeness?.ready
+    ) {
+      return;
+    }
+    if (handover === "kirim" && !addressUuid) return;
+    if (selectedAddressWarnings.length && !selectedAddressWarningsConfirmed) {
+      return;
+    }
+    void validateCheckout();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    loading,
+    token,
+    completeness?.ready,
+    handover,
+    addressUuid,
+    selectedStore,
+    selectedAddressWarnings.length,
+    selectedAddressWarningsConfirmed,
+  ]);
+
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
@@ -587,6 +692,48 @@ export const CheckoutPage: React.FC = () => {
           Periksa pesananmu
         </h1>
       </header>
+
+      {storeGroups.length > 1 && (
+        <section className="form-card space-y-2.5">
+          <p className="text-xs font-semibold text-muted">
+            Pilih toko untuk checkout sekarang (barang toko lain tetap di
+            keranjang):
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {storeGroups.map(([storeName, storeItems]) => {
+              const isSelected = storeName === selectedStore;
+              return (
+                <button
+                  key={storeName}
+                  type="button"
+                  onClick={() => {
+                    setSelectedStore(storeName);
+                    setQuote(null);
+                    setBaseQuote(null);
+                    setConfirmed(false);
+                    setError(null);
+                    confirmKey.current = null;
+                  }}
+                  className={`inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-pil border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    isSelected
+                      ? "border-nila bg-nila text-putih"
+                      : "border-garis bg-putih text-tinta hover:border-nila"
+                  }`}
+                >
+                  <span>{storeName}</span>
+                  <span
+                    className={`rounded-pil px-2 py-0.5 text-[10px] font-bold ${
+                      isSelected ? "bg-putih/20 text-putih" : "bg-kertas text-muted"
+                    }`}
+                  >
+                    {storeItems.length} barang
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {error && (
         <Message
@@ -741,7 +888,7 @@ export const CheckoutPage: React.FC = () => {
           <section className="form-card">
             <h2 className="text-lg font-bold text-tinta">Ringkasan barang</h2>
             <ul className="mt-3 divide-y divide-garis">
-              {cart.map((item) => (
+              {activeCart.map((item) => (
                 <li
                   className="flex justify-between gap-3 py-3 text-sm"
                   key={item.uuid}
@@ -797,7 +944,7 @@ export const CheckoutPage: React.FC = () => {
               >
                 <div className="space-y-3">
                   {publicVouchers.map((voucher) => {
-                    const cartSubtotal = cart.reduce(
+                    const cartSubtotal = activeCart.reduce(
                       (sum, item) => sum + item.harga_rupiah,
                       0,
                     );
@@ -1428,6 +1575,28 @@ export const OrderPage: React.FC = () => {
   const [loadingAddresses, setLoadingAddresses] = useState(false);
   const [changingPaymentMethod, setChangingPaymentMethod] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [waybillTracking, setWaybillTracking] =
+    useState<OrderWaybillTracking | null>(null);
+  const [copiedResi, setCopiedResi] = useState(false);
+
+  useEffect(() => {
+    if (!token || !code || !order) return;
+    const st = order.status.toLowerCase();
+    if (
+      st.includes("dibayar") ||
+      st.includes("disiapkan") ||
+      st.includes("dikirim") ||
+      st.includes("diterima") ||
+      st.includes("selesai")
+    ) {
+      publicApi
+        .getOrderTracking(token, code)
+        .then((tr) => setWaybillTracking(tr))
+        .catch(() => {
+          // Tracking opsional
+        });
+    }
+  }, [token, code, order?.status]);
 
   const loadOrder = async () => {
     if (!token) return;
@@ -2787,11 +2956,19 @@ export const OrderPage: React.FC = () => {
             order.fulfillment &&
             (order.fulfillment.kurir ||
               order.fulfillment.resi ||
-              order.fulfillment.ambil_deadline) && (
-              <div className="form-card space-y-2 border-nila bg-nila-muda">
-                <h2 className="font-display text-base font-bold text-nila">
-                  Informasi pemenuhan pesanan
-                </h2>
+              order.fulfillment.ambil_deadline ||
+              waybillTracking?.manifest?.length) && (
+              <div className="form-card space-y-3 border-nila bg-nila-muda/45">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-base font-bold text-nila">
+                    Pengiriman &amp; Lacak Paket
+                  </h2>
+                  {waybillTracking?.provider === "rajaongkir" && (
+                    <span className="rounded-pil bg-putih px-2.5 py-0.5 text-[10px] font-bold text-nila">
+                      Live RajaOngkir
+                    </span>
+                  )}
+                </div>
                 {order.fulfillment.kurir && (
                   <p className="text-sm text-tinta">
                     <span className="text-muted">Kurir:</span>{" "}
@@ -2799,12 +2976,36 @@ export const OrderPage: React.FC = () => {
                   </p>
                 )}
                 {order.fulfillment.resi && (
-                  <p className="text-sm text-tinta">
-                    <span className="text-muted">Nomor resi:</span>{" "}
-                    <strong className="font-mono">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-tinta">
+                    <span className="text-muted">Nomor resi:</span>
+                    <strong className="rounded bg-putih px-2 py-0.5 font-mono text-xs">
                       {order.fulfillment.resi}
                     </strong>
-                  </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(
+                          order.fulfillment?.resi || "",
+                        );
+                        setCopiedResi(true);
+                        setTimeout(() => setCopiedResi(false), 2000);
+                      }}
+                      className="cursor-pointer rounded-pil border border-nila bg-putih px-2.5 py-0.5 text-xs font-semibold text-nila hover:bg-nila hover:text-putih"
+                    >
+                      {copiedResi ? "Tersalin ✓" : "Salin Resi"}
+                    </button>
+                    {waybillTracking?.external_tracking_url && (
+                      <a
+                        href={waybillTracking.external_tracking_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-pil bg-nila px-2.5 py-0.5 text-xs font-semibold text-putih hover:bg-nila-tua"
+                      >
+                        <span>Lacak di Web Kurir</span>
+                        <i className="pi pi-external-link text-[10px]" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
                 )}
                 {order.fulfillment.ambil_deadline && (
                   <p className="text-sm text-tinta">
@@ -2820,6 +3021,40 @@ export const OrderPage: React.FC = () => {
                   <p className="text-xs text-muted">
                     {order.fulfillment.catatan}
                   </p>
+                )}
+
+                {!!waybillTracking?.manifest?.length && (
+                  <ol className="space-y-2 border-t border-nila/20 pt-3 text-xs">
+                    {waybillTracking.manifest.map((step, idx) => (
+                      <li
+                        key={`wb-${idx}`}
+                        className="flex items-start gap-2.5"
+                      >
+                        <span
+                          className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
+                            idx === 0 ? "bg-teh" : "bg-nila/40"
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={
+                              idx === 0
+                                ? "font-bold text-tinta"
+                                : "font-medium text-muted"
+                            }
+                          >
+                            {step.title}
+                            {step.city ? ` (${step.city})` : ""}
+                          </p>
+                          {step.timestamp && (
+                            <p className="text-[11px] text-muted">
+                              {formatDateId(step.timestamp)}
+                            </p>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
                 )}
               </div>
             )}

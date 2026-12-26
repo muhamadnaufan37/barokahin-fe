@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "primereact/button";
 import { InputText } from "primereact/inputtext";
@@ -6,6 +7,7 @@ import { InputTextarea } from "primereact/inputtextarea";
 import { Message } from "primereact/message";
 import { Skeleton } from "primereact/skeleton";
 import { StatusBadge } from "../components/StatusBadge";
+import { showToast } from "../components/AppToast";
 import { TrustPaymentBanner } from "../components/TrustPaymentBanner";
 import { useBuyer } from "../context/BuyerContext";
 import { useStorefront } from "../context/StorefrontContext";
@@ -15,6 +17,7 @@ import {
   resolveMediaUrl,
 } from "../services/publicApi";
 import {
+  ItemDiscussionThread,
   PublicItemDetail,
   PublicItemMedia,
   PurchaseRequestResult,
@@ -47,7 +50,34 @@ export const ItemDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeMediaIndex, setActiveMediaIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [discussions, setDiscussions] = useState<ItemDiscussionThread[]>([]);
+  const [questionText, setQuestionText] = useState("");
+  const [askingBusy, setAskingBusy] = useState(false);
+  const [alertSaved, setAlertSaved] = useState(false);
+  const [alertBusy, setAlertBusy] = useState(false);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setLightboxOpen(false);
+      } else if (e.key === "ArrowRight") {
+        setActiveMediaIndex((i) =>
+          item?.media?.length ? (i + 1) % item.media.length : i,
+        );
+      } else if (e.key === "ArrowLeft") {
+        setActiveMediaIndex((i) =>
+          item?.media?.length
+            ? (i - 1 + item.media.length) % item.media.length
+            : i,
+        );
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxOpen, item?.media?.length]);
   const [addingCart, setAddingCart] = useState(false);
 
   const [namaPembeli, setNamaPembeli] = useState("");
@@ -77,6 +107,15 @@ export const ItemDetailPage: React.FC = () => {
         if (!active) return;
         setItem(data);
         document.title = `${data.judul} · Barokahinn`;
+
+        publicApi
+          .getItemDiscussions(data.slug)
+          .then((threads) => {
+            if (active) setDiscussions(threads);
+          })
+          .catch(() => {
+            // Diskusi opsional
+          });
 
         if (!data.pickup_only && selectedRegion?.id) {
           publicApi
@@ -174,7 +213,11 @@ export const ItemDetailPage: React.FC = () => {
       if (!cart.some((c) => c.uuid === item.uuid)) {
         await addToCart(item);
       }
-      navigate("/checkout");
+      navigate(
+        item.toko?.nama
+          ? `/checkout?store=${encodeURIComponent(item.toko.nama)}`
+          : "/checkout",
+      );
     } finally {
       setBuyingNow(false);
     }
@@ -373,14 +416,25 @@ export const ItemDetailPage: React.FC = () => {
                   Peramban Anda tidak mendukung pemutar video.
                 </video>
               ) : (
-                <img
-                  src={resolveMediaUrl(activeMedia.url) || ""}
-                  alt={activeMedia.alt || item.judul}
-                  width={800}
-                  height={600}
-                  {...({ fetchpriority: "high" } as Record<string, string>)}
-                  className="h-full w-full object-cover"
-                />
+                <button
+                  type="button"
+                  onClick={() => setLightboxOpen(true)}
+                  aria-label="Perbesar foto barang"
+                  className="group relative block h-full w-full cursor-zoom-in"
+                >
+                  <img
+                    src={resolveMediaUrl(activeMedia.url) || ""}
+                    alt={activeMedia.alt || item.judul}
+                    width={800}
+                    height={600}
+                    {...({ fetchpriority: "high" } as Record<string, string>)}
+                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                  />
+                  <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-pil bg-tinta/75 px-2.5 py-1 text-[11px] font-semibold text-putih">
+                    <i className="pi pi-search-plus text-[10px]" aria-hidden="true" />
+                    <span>Perbesar</span>
+                  </span>
+                </button>
               )
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-muted">
@@ -648,7 +702,160 @@ export const ItemDetailPage: React.FC = () => {
               </Link>
             )}
 
+            {/* Simulasi Transparansi Dampak Kebaikan */}
+            {(() => {
+              const price = item.harga_rupiah || 0;
+              const isCharity = item.jalur === "charity" || Boolean(item.kegiatan);
+              const rows = isCharity
+                ? [
+                    {
+                      label: item.kegiatan?.judul
+                        ? `Program: ${item.kegiatan.judul}`
+                        : "Dana Program Charity",
+                      pct: 95,
+                      amount: Math.round(price * 0.95),
+                      barClass: "bg-teh",
+                    },
+                    {
+                      label: "Dana Jaminan Perlindungan Pembeli",
+                      pct: 5,
+                      amount: price - Math.round(price * 0.95),
+                      barClass: "bg-nila",
+                    },
+                  ]
+                : [
+                    {
+                      label: "Dana Kegiatan Sosial & Kebaikan",
+                      pct: 40,
+                      amount: Math.round(price * 0.4),
+                      barClass: "bg-teh",
+                    },
+                    {
+                      label: "Pemberdayaan Koordinator Wilayah",
+                      pct: 30,
+                      amount: Math.round(price * 0.3),
+                      barClass: "bg-nila",
+                    },
+                    {
+                      label: "Operasional & Kurasi Barang",
+                      pct: 25,
+                      amount: Math.round(price * 0.25),
+                      barClass: "bg-langit",
+                    },
+                    {
+                      label: "Dana Jaminan Perlindungan Pembeli",
+                      pct: 5,
+                      amount:
+                        price -
+                        Math.round(price * 0.4) -
+                        Math.round(price * 0.3) -
+                        Math.round(price * 0.25),
+                      barClass: "bg-kunyit",
+                    },
+                  ];
+
+              return (
+                <div className="space-y-2.5 rounded-kartu border border-teh/35 bg-teh-muda/35 p-3.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-teh-tua">
+                      Simulasi Alokasi Dana Kebaikan
+                    </span>
+                    <span className="rounded-pil bg-putih px-2 py-0.5 text-[10px] font-bold text-teh-tua">
+                      {isCharity ? "Jalur Charity 95/5" : "Transparan 100%"}
+                    </span>
+                  </div>
+                  <div className="flex h-2 w-full overflow-hidden rounded-pil bg-putih">
+                    {rows.map((r) => (
+                      <div
+                        key={r.label}
+                        className={r.barClass}
+                        style={{ width: `${r.pct}%` }}
+                        title={`${r.label}: ${r.pct}%`}
+                      />
+                    ))}
+                  </div>
+                  <ul className="grid gap-1.5 sm:grid-cols-2">
+                    {rows.map((r) => (
+                      <li
+                        key={r.label}
+                        className="flex items-center justify-between gap-2 rounded-kontrol bg-putih/80 px-2.5 py-1.5"
+                      >
+                        <span className="text-[11px] leading-snug text-tinta">
+                          {r.label} ({r.pct}%)
+                        </span>
+                        <strong className="tabular-nums shrink-0 text-[11px] font-bold text-nila">
+                          {formatRupiah(r.amount)}
+                        </strong>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })()}
+
             {/* CTA Utama: Beli langsung & Simpan ke Keranjang */}
+            {!canOrder && (
+              <div className="space-y-2.5 rounded-kartu border border-nila/25 bg-nila-muda/35 p-3.5 text-xs">
+                <p className="font-bold text-tinta">
+                  Barang ini sudah terjual atau stok sedang habis
+                </p>
+                <p className="text-muted">
+                  Aktifkan pengingat agar kamu langsung mendapat notifikasi saat
+                  barang serupa terbit di katalog.
+                </p>
+                {token ? (
+                  <button
+                    type="button"
+                    disabled={alertBusy || alertSaved}
+                    onClick={async () => {
+                      setAlertBusy(true);
+                      try {
+                        await publicApi.createStockAlert(token, {
+                          category_slug: item.kategori?.slug,
+                          keyword: item.judul.split(/\s+/).slice(0, 2).join(" "),
+                        });
+                        setAlertSaved(true);
+                        showToast({
+                          severity: "success",
+                          summary: "Pengingat aktif",
+                          detail: "Kami akan mengabarimu saat barang serupa tersedia.",
+                        });
+                      } catch (err) {
+                        showToast({
+                          severity: "error",
+                          summary: "Gagal menyimpan pengingat",
+                          detail:
+                            err instanceof Error ? err.message : "Coba lagi.",
+                        });
+                      } finally {
+                        setAlertBusy(false);
+                      }
+                    }}
+                    className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-pil bg-nila px-4 py-2 text-xs font-semibold text-putih hover:bg-nila-tua disabled:opacity-60"
+                  >
+                    <i
+                      className={`pi ${alertSaved ? "pi-check" : "pi-bell"} text-xs`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {alertSaved
+                        ? "Pengingat sudah aktif"
+                        : alertBusy
+                          ? "Menyimpan..."
+                          : "Ingatkan saya barang serupa"}
+                    </span>
+                  </button>
+                ) : (
+                  <Link
+                    to={`/masuk?next=${encodeURIComponent(`/barang/${item.slug}`)}`}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-pil bg-nila px-4 py-2 text-xs font-semibold text-putih hover:bg-nila-tua"
+                  >
+                    <i className="pi pi-bell text-xs" aria-hidden="true" />
+                    <span>Masuk untuk aktifkan pengingat</span>
+                  </Link>
+                )}
+              </div>
+            )}
             {canOrder && (
               <div className="space-y-2.5 pt-1">
                 {token ? (
@@ -1071,6 +1278,132 @@ export const ItemDetailPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Diskusi & Tanya Kondisi Barang (Product Q&A) */}
+      <section className="space-y-4 rounded-kartu-besar border border-garis bg-putih p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-bold text-tinta">
+              Diskusi &amp; Tanya Kondisi Barang ({discussions.length})
+            </h2>
+            <p className="mt-0.5 text-xs text-muted">
+              Tanyakan detail fisik, kelengkapan, atau ukuran langsung kepada
+              Koordinator Toko pemegang barang.
+            </p>
+          </div>
+        </div>
+
+        {token ? (
+          <form
+            className="flex flex-col gap-2.5 sm:flex-row"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!questionText.trim() || askingBusy) return;
+              setAskingBusy(true);
+              try {
+                const created = await publicApi.createItemDiscussion(
+                  token,
+                  item.uuid,
+                  { pesan: questionText.trim() },
+                );
+                setDiscussions((prev) => [created, ...prev]);
+                setQuestionText("");
+                showToast({
+                  severity: "success",
+                  summary: "Pertanyaan terkirim",
+                  detail: "Koordinator toko akan segera menjawab pertanyaanmu.",
+                });
+              } catch (err) {
+                showToast({
+                  severity: "error",
+                  summary: "Gagal mengirim pertanyaan",
+                  detail: err instanceof Error ? err.message : "Coba lagi.",
+                });
+              } finally {
+                setAskingBusy(false);
+              }
+            }}
+          >
+            <InputText
+              value={questionText}
+              onChange={(e) => setQuestionText(e.target.value)}
+              placeholder="Contoh: Apakah baterai masih tahan lama & kabel bawaan lengkap?"
+              className="w-full flex-1"
+              maxLength={600}
+            />
+            <Button
+              type="submit"
+              label={askingBusy ? "Mengirim..." : "Kirim Pertanyaan"}
+              icon="pi pi-comments"
+              disabled={askingBusy || questionText.trim().length < 3}
+              className="min-h-[44px]"
+            />
+          </form>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-kartu border border-garis bg-kertas p-3 text-xs">
+            <span className="text-muted">
+              Masuk ke akun pembeli untuk mengajukan pertanyaan pada barang ini.
+            </span>
+            <Link
+              to={`/masuk?next=${encodeURIComponent(`/barang/${item.slug}`)}`}
+              className="font-semibold text-nila hover:underline"
+            >
+              Masuk sekarang →
+            </Link>
+          </div>
+        )}
+
+        {discussions.length === 0 ? (
+          <p className="rounded-kartu bg-kertas/70 px-4 py-6 text-center text-xs text-muted">
+            Belum ada diskusi pada barang ini. Jadilah yang pertama bertanya!
+          </p>
+        ) : (
+          <ul className="space-y-3">
+            {discussions.map((d) => (
+              <li
+                key={d.uuid}
+                className="space-y-2.5 rounded-kartu border border-garis bg-kertas/45 p-4 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-tinta">{d.sender_name}</span>
+                  <span className="text-muted">
+                    {formatDateId(d.created_at)}
+                  </span>
+                </div>
+                <p className="text-sm text-tinta">{d.pesan}</p>
+
+                {!!d.replies?.length && (
+                  <ul className="space-y-2 border-l-2 border-teh pl-3.5 pt-1">
+                    {d.replies.map((rep) => (
+                      <li
+                        key={rep.uuid}
+                        className="rounded-kontrol border border-teh/30 bg-teh-muda/40 p-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-bold text-teh-tua">
+                            <i className="pi pi-verified text-[11px]" aria-hidden="true" />
+                            <span>
+                              {rep.sender_name} (
+                              {rep.sender_role === "admin"
+                                ? "Admin"
+                                : "Koordinator Toko"}
+                              )
+                            </span>
+                          </span>
+                          <span className="text-[11px] text-muted">
+                            {formatDateId(rep.created_at)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-tinta">{rep.pesan}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {/* Mobile Sticky Bottom Action Bar (tepat di atas BottomTabs) */}
       {canOrder && (
         <div className="fixed bottom-[calc(65px+env(safe-area-inset-bottom))] left-0 right-0 z-30 flex items-center justify-between gap-2.5 border-t border-garis bg-putih px-3.5 py-2.5 shadow-bar lg:hidden">
@@ -1128,6 +1461,72 @@ export const ItemDetailPage: React.FC = () => {
           </div>
         </div>
       )}
+      {lightboxOpen &&
+        activeMedia &&
+        activeMedia.tipe !== "video" &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pratinjau foto barang"
+            className="fixed inset-0 flex flex-col items-center justify-center p-4"
+            style={{ backgroundColor: "rgba(23, 27, 61, 0.92)", zIndex: 9999 }}
+            onClick={() => setLightboxOpen(false)}
+          >
+            <div
+              className="relative flex max-h-[85vh] w-full max-w-4xl items-center justify-center"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {mediaList.length > 1 && (
+                <button
+                  type="button"
+                  aria-label="Foto sebelumnya"
+                  onClick={() =>
+                    setActiveMediaIndex(
+                      (i) => (i - 1 + mediaList.length) % mediaList.length,
+                    )
+                  }
+                  className="mr-3 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-putih/30 text-putih transition hover:bg-putih/20"
+                  style={{ backgroundColor: "rgba(255, 255, 255, 0.14)" }}
+                >
+                  <i className="pi pi-chevron-left" aria-hidden="true" />
+                </button>
+              )}
+              <img
+                src={resolveMediaUrl(activeMedia.url) || ""}
+                alt={activeMedia.alt || item.judul}
+                width={1200}
+                height={900}
+                className="max-h-[80vh] max-w-full rounded-kartu object-contain shadow-2xl"
+              />
+              {mediaList.length > 1 && (
+                <button
+                  type="button"
+                  aria-label="Foto berikutnya"
+                  onClick={() =>
+                    setActiveMediaIndex((i) => (i + 1) % mediaList.length)
+                  }
+                  className="ml-3 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-putih/30 text-putih transition hover:bg-putih/20"
+                  style={{ backgroundColor: "rgba(255, 255, 255, 0.14)" }}
+                >
+                  <i className="pi pi-chevron-right" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Tutup perbesar foto"
+                onClick={() => setLightboxOpen(false)}
+                className="absolute -top-12 right-0 inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-pil border border-putih/30 px-3.5 text-xs font-semibold text-putih transition hover:bg-putih/25"
+                style={{ backgroundColor: "rgba(255, 255, 255, 0.16)" }}
+              >
+                <i className="pi pi-times text-xs" aria-hidden="true" />
+                <span>Tutup (Esc)</span>
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };
